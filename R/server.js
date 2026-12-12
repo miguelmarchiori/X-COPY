@@ -1,232 +1,50 @@
-// R — servidor (Express + SQLite). Rode com: npm start
-const express = require('express');
-const Database = require('better-sqlite3');
-const crypto = require('crypto');
-const path = require('path');
-
-const db = new Database(path.join(__dirname, 'r.db'));
-db.pragma('journal_mode = WAL');
-db.pragma('foreign_keys = ON');
-db.exec(`
-CREATE TABLE IF NOT EXISTS users(
-  id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, pass TEXT NOT NULL,
-  created_at TEXT DEFAULT (datetime('now')));
-CREATE TABLE IF NOT EXISTS accounts(            -- um usuário pode ter várias contas (perfis)
-  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  handle TEXT UNIQUE NOT NULL, name TEXT NOT NULL, bio TEXT DEFAULT '', color TEXT NOT NULL,
-  created_at TEXT DEFAULT (datetime('now')));
-CREATE TABLE IF NOT EXISTS sessions(            -- cada login = um acesso; vários acessos ao mesmo tempo
-  token TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
-  created_at TEXT DEFAULT (datetime('now')));
-CREATE TABLE IF NOT EXISTS posts(
-  id INTEGER PRIMARY KEY, account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
-  body TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')));
-CREATE TABLE IF NOT EXISTS likes(
-  account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
-  post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE, PRIMARY KEY(account_id, post_id));
-CREATE TABLE IF NOT EXISTS follows(
-  follower_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
-  followed_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, PRIMARY KEY(follower_id, followed_id));
-CREATE TABLE IF NOT EXISTS messages(
-  id INTEGER PRIMARY KEY, from_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
-  to_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
-  body TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')));
-CREATE INDEX IF NOT EXISTS idx_posts_acc ON posts(account_id);
-CREATE INDEX IF NOT EXISTS idx_msg ON messages(from_id, to_id);
-`);
-
-const COLORS = ['#E11D48', '#7C3AED', '#2563EB', '#0F766E', '#C2410C', '#A21CAF', '#4D7C0F', '#0369A1'];
-const MAX_ACCOUNTS = 5;
-const HANDLE = /^[a-z0-9_]{3,15}$/;
-const q = (sql) => db.prepare(sql);
-
-const hashPass = (pw) => {
-  const salt = crypto.randomBytes(16).toString('hex');
-  return salt + ':' + crypto.scryptSync(pw, salt, 64).toString('hex');
-};
-const checkPass = (pw, stored) => {
-  const [salt, hash] = stored.split(':');
-  const a = Buffer.from(hash, 'hex'), b = crypto.scryptSync(pw, salt, 64);
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
-};
-const fail = (res, code, error) => res.status(code).json({ error });
-
-function startSession(res, userId, accountId) {
-  const token = crypto.randomBytes(32).toString('hex');
-  q('INSERT INTO sessions(token,user_id,account_id) VALUES(?,?,?)').run(token, userId, accountId);
-  res.setHeader('Set-Cookie', `sid=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000`);
-}
-function auth(req, res, next) {
-  const m = /(?:^|; )sid=([a-f0-9]+)/.exec(req.headers.cookie || '');
-  const s = m && q('SELECT * FROM sessions WHERE token=?').get(m[1]);
-  if (!s) return fail(res, 401, 'Não autenticado');
-  req.s = s;
-  req.me = q('SELECT * FROM accounts WHERE id=?').get(s.account_id);
-  next();
-}
-const accountsOf = (userId) =>
-  q('SELECT id,handle,name,color FROM accounts WHERE user_id=? ORDER BY id').all(userId);
-
-function listPosts(meId, where = '', params = []) {
-  return q(`SELECT p.id,p.body,p.created_at,a.handle,a.name,a.color,
-    (SELECT COUNT(*) FROM likes l WHERE l.post_id=p.id) AS likes,
-    EXISTS(SELECT 1 FROM likes l WHERE l.post_id=p.id AND l.account_id=?) AS liked
-    FROM posts p JOIN accounts a ON a.id=p.account_id ${where} ORDER BY p.id DESC LIMIT 50`)
-    .all(meId, ...params);
-}
-function createAccount(userId, handle, name) {
-  handle = String(handle || '').toLowerCase().replace(/^@/, '');
-  name = String(name || '').trim().slice(0, 40);
-  if (!HANDLE.test(handle)) throw new Error('Usuário: 3 a 15 letras, números ou _');
-  if (!name) throw new Error('Informe um nome');
-  if (q('SELECT 1 FROM accounts WHERE handle=?').get(handle)) throw new Error('Esse @usuário já existe');
-  const color = COLORS[Math.floor(Math.random() * COLORS.length)];
-  return q('INSERT INTO accounts(user_id,handle,name,color) VALUES(?,?,?,?)')
-    .run(userId, handle, name, color).lastInsertRowid;
-}
-const meInfo = (req) => ({ email: q('SELECT email FROM users WHERE id=?').get(req.s.user_id).email,
-  accounts: accountsOf(req.s.user_id), active: req.me.id });
-
-const app = express();
-app.use(express.json({ limit: '10kb' }));
-app.use(express.static(path.join(__dirname, 'public')));
-
-// ---------- autenticação ----------
-app.post('/api/auth/register', (req, res) => {
-  try {
-    const email = String(req.body.email || '').trim().toLowerCase(), pw = String(req.body.password || '');
-    if (!/^\S+@\S+\.\S+$/.test(email)) throw new Error('E-mail inválido');
-    if (pw.length < 8) throw new Error('A senha precisa ter 8+ caracteres');
-    if (q('SELECT 1 FROM users WHERE email=?').get(email)) throw new Error('E-mail já cadastrado');
-    db.transaction(() => {
-      const uid = q('INSERT INTO users(email,pass) VALUES(?,?)').run(email, hashPass(pw)).lastInsertRowid;
-      startSession(res, uid, createAccount(uid, req.body.handle, req.body.name));
-    })();
-    res.json({ ok: true });
-  } catch (e) { fail(res, 400, e.message); }
-});
-app.post('/api/auth/login', (req, res) => {
-  const u = q('SELECT * FROM users WHERE email=?').get(String(req.body.email || '').trim().toLowerCase());
-  if (!u || !checkPass(String(req.body.password || ''), u.pass)) return fail(res, 401, 'E-mail ou senha incorretos');
-  startSession(res, u.id, accountsOf(u.id)[0].id);
-  res.json({ ok: true });
-});
-app.post('/api/auth/logout', auth, (req, res) => {
-  q('DELETE FROM sessions WHERE token=?').run(req.s.token);
-  res.setHeader('Set-Cookie', 'sid=; HttpOnly; Path=/; Max-Age=0');
-  res.json({ ok: true });
-});
-
-// ---------- contas (multi-conta) ----------
-app.get('/api/me', auth, (req, res) => res.json(meInfo(req)));
-app.post('/api/accounts', auth, (req, res) => {
-  try {
-    if (accountsOf(req.s.user_id).length >= MAX_ACCOUNTS) throw new Error(`Limite de ${MAX_ACCOUNTS} contas`);
-    const id = createAccount(req.s.user_id, req.body.handle, req.body.name);
-    q('UPDATE sessions SET account_id=? WHERE token=?').run(id, req.s.token);
-    req.me = { id };
-    res.json(meInfo(req));
-  } catch (e) { fail(res, 400, e.message); }
-});
-app.post('/api/accounts/switch', auth, (req, res) => {
-  const a = q('SELECT id FROM accounts WHERE id=? AND user_id=?').get(req.body.id, req.s.user_id);
-  if (!a) return fail(res, 403, 'Conta inválida');
-  q('UPDATE sessions SET account_id=? WHERE token=?').run(a.id, req.s.token);
-  req.me = a;
-  res.json(meInfo(req));
-});
-app.patch('/api/accounts/me', auth, (req, res) => {
-  const name = String(req.body.name || '').trim().slice(0, 40), bio = String(req.body.bio || '').trim().slice(0, 160);
-  if (!name) return fail(res, 400, 'Informe um nome');
-  q('UPDATE accounts SET name=?,bio=? WHERE id=?').run(name, bio, req.me.id);
-  res.json({ ok: true });
-});
-
-// ---------- posts ----------
-app.get('/api/posts', auth, (req, res) => {
-  if (req.query.tab === 'following')
-    return res.json(listPosts(req.me.id,
-      'WHERE p.account_id IN (SELECT followed_id FROM follows WHERE follower_id=?) OR p.account_id=?',
-      [req.me.id, req.me.id]));
-  res.json(listPosts(req.me.id));
-});
-app.post('/api/posts', auth, (req, res) => {
-  const body = String(req.body.body || '').trim();
-  if (!body || body.length > 280) return fail(res, 400, 'O post deve ter de 1 a 280 caracteres');
-  const id = q('INSERT INTO posts(account_id,body) VALUES(?,?)').run(req.me.id, body).lastInsertRowid;
-  res.json(listPosts(req.me.id, 'WHERE p.id=?', [id])[0]);
-});
-app.post('/api/posts/:id/like', auth, (req, res) => {
-  const id = +req.params.id;
-  if (!q('SELECT 1 FROM posts WHERE id=?').get(id)) return fail(res, 404, 'Post não encontrado');
-  const had = q('DELETE FROM likes WHERE account_id=? AND post_id=?').run(req.me.id, id).changes;
-  if (!had) q('INSERT INTO likes VALUES(?,?)').run(req.me.id, id);
-  res.json({ liked: !had, likes: q('SELECT COUNT(*) n FROM likes WHERE post_id=?').get(id).n });
-});
-
-// ---------- busca, perfis, seguir ----------
-app.get('/api/search', auth, (req, res) => {
-  const t = String(req.query.q || '').trim().replace(/^@/, '');
-  if (!t) return res.json({ accounts: [], posts: [] });
-  const like = `%${t.replace(/[%_]/g, '')}%`;
-  res.json({
-    accounts: q('SELECT handle,name,color,bio FROM accounts WHERE handle LIKE ? OR name LIKE ? LIMIT 20').all(like, like),
-    posts: listPosts(req.me.id, 'WHERE p.body LIKE ?', [like]),
-  });
-});
-app.get('/api/suggestions', auth, (req, res) => res.json(
-  q(`SELECT handle,name,color FROM accounts WHERE id!=? AND user_id!=?
-     AND id NOT IN (SELECT followed_id FROM follows WHERE follower_id=?) ORDER BY RANDOM() LIMIT 4`)
-    .all(req.me.id, req.s.user_id, req.me.id)));
-app.get('/api/profile/:handle', auth, (req, res) => {
-  const a = q('SELECT * FROM accounts WHERE handle=?').get(req.params.handle.toLowerCase());
-  if (!a) return fail(res, 404, 'Perfil não encontrado');
-  const n = (sql) => q(sql).get(a.id).n;
-  res.json({
-    account: {
-      handle: a.handle, name: a.name, bio: a.bio, color: a.color, created_at: a.created_at,
-      followers: n('SELECT COUNT(*) n FROM follows WHERE followed_id=?'),
-      following: n('SELECT COUNT(*) n FROM follows WHERE follower_id=?'),
-      is_me: a.id === req.me.id,
-      is_following: !!q('SELECT 1 FROM follows WHERE follower_id=? AND followed_id=?').get(req.me.id, a.id),
-    },
-    posts: listPosts(req.me.id, 'WHERE p.account_id=?', [a.id]),
-  });
-});
-app.post('/api/follow/:handle', auth, (req, res) => {
-  const a = q('SELECT id FROM accounts WHERE handle=?').get(req.params.handle.toLowerCase());
-  if (!a || a.id === req.me.id) return fail(res, 400, 'Não é possível seguir esta conta');
-  const had = q('DELETE FROM follows WHERE follower_id=? AND followed_id=?').run(req.me.id, a.id).changes;
-  if (!had) q('INSERT INTO follows VALUES(?,?)').run(req.me.id, a.id);
-  res.json({ following: !had });
-});
-
-// ---------- mensagens diretas ----------
-app.get('/api/dm', auth, (req, res) => {
-  const me = req.me.id;
-  res.json(q(`SELECT a.handle,a.name,a.color,m.body,m.created_at FROM messages m
-    JOIN accounts a ON a.id=(CASE WHEN m.from_id=@me THEN m.to_id ELSE m.from_id END)
-    WHERE m.id IN (SELECT MAX(id) FROM messages WHERE from_id=@me OR to_id=@me
-      GROUP BY CASE WHEN from_id=@me THEN to_id ELSE from_id END) ORDER BY m.id DESC`).all({ me }));
-});
-app.get('/api/dm/:handle', auth, (req, res) => {
-  const o = q('SELECT id,handle,name,color FROM accounts WHERE handle=?').get(req.params.handle.toLowerCase());
-  if (!o) return fail(res, 404, 'Perfil não encontrado');
-  const me = req.me.id;
-  res.json({
-    with: o,
-    messages: q(`SELECT (from_id=?) AS mine, body, created_at FROM messages
-      WHERE (from_id=? AND to_id=?) OR (from_id=? AND to_id=?) ORDER BY id LIMIT 200`).all(me, me, o.id, o.id, me),
-  });
-});
-app.post('/api/dm/:handle', auth, (req, res) => {
-  const o = q('SELECT id FROM accounts WHERE handle=?').get(req.params.handle.toLowerCase());
-  const body = String(req.body.body || '').trim();
-  if (!o || o.id === req.me.id) return fail(res, 400, 'Destinatário inválido');
-  if (!body || body.length > 1000) return fail(res, 400, 'Mensagem inválida');
-  q('INSERT INTO messages(from_id,to_id,body) VALUES(?,?,?)').run(req.me.id, o.id, body);
-  res.json({ ok: true });
-});
-
-app.listen(process.env.PORT || 3000, () => console.log('R rodando em http://localhost:' + (process.env.PORT || 3000)));
+const express=require('express');
+const {Pool}=require('pg');
+const crypto=require('crypto');
+const path=require('path');
+if(!process.env.DATABASE_URL) console.error('DATABASE_URL ausente');
+const pool=new Pool({connectionString:process.env.DATABASE_URL,ssl:process.env.DATABASE_URL?{rejectUnauthorized:false}:undefined,max:5});
+const app=express(), COLORS=['#E11D48','#7C3AED','#2563EB','#0F766E','#C2410C','#A21CAF','#4D7C0F','#0369A1'],MAX=5,HANDLE=/^[a-z0-9_]{3,15}$/;
+const q=(s,p=[])=>pool.query(s,p), fail=(r,c,e)=>r.status(c).json({error:e});
+const hash=p=>{const s=crypto.randomBytes(16).toString('hex');return s+':'+crypto.scryptSync(p,s,64).toString('hex')};
+const check=(p,v)=>{try{const [s,h]=v.split(':');const a=Buffer.from(h,'hex'),b=crypto.scryptSync(p,s,64);return a.length===b.length&&crypto.timingSafeEqual(a,b)}catch{return false}};
+const init=(async()=>{const ddl=[
+'CREATE TABLE IF NOT EXISTS users(id BIGSERIAL PRIMARY KEY,email TEXT UNIQUE NOT NULL,pass TEXT NOT NULL,created_at TIMESTAMPTZ DEFAULT NOW())',
+'CREATE TABLE IF NOT EXISTS accounts(id BIGSERIAL PRIMARY KEY,user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,handle TEXT UNIQUE NOT NULL,name TEXT NOT NULL,bio TEXT DEFAULT \'\',color TEXT NOT NULL,created_at TIMESTAMPTZ DEFAULT NOW())',
+'CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,account_id BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,created_at TIMESTAMPTZ DEFAULT NOW())',
+'CREATE TABLE IF NOT EXISTS posts(id BIGSERIAL PRIMARY KEY,account_id BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,body TEXT NOT NULL,created_at TIMESTAMPTZ DEFAULT NOW())',
+'CREATE TABLE IF NOT EXISTS likes(account_id BIGINT REFERENCES accounts(id) ON DELETE CASCADE,post_id BIGINT REFERENCES posts(id) ON DELETE CASCADE,PRIMARY KEY(account_id,post_id))',
+'CREATE TABLE IF NOT EXISTS follows(follower_id BIGINT REFERENCES accounts(id) ON DELETE CASCADE,followed_id BIGINT REFERENCES accounts(id) ON DELETE CASCADE,PRIMARY KEY(follower_id,followed_id))',
+'CREATE TABLE IF NOT EXISTS messages(id BIGSERIAL PRIMARY KEY,from_id BIGINT REFERENCES accounts(id) ON DELETE CASCADE,to_id BIGINT REFERENCES accounts(id) ON DELETE CASCADE,body TEXT NOT NULL,created_at TIMESTAMPTZ DEFAULT NOW())',
+'CREATE INDEX IF NOT EXISTS idx_posts_acc ON posts(account_id)','CREATE INDEX IF NOT EXISTS idx_msg ON messages(from_id,to_id)'
+];for(const s of ddl)await q(s)})();
+app.use(express.json({limit:'10kb'}));
+app.use(async(req,res,next)=>{try{await init;next()}catch(e){console.error(e);fail(res,503,'Banco de dados indisponível')}});
+app.use(express.static(path.join(__dirname,'public')));
+const accounts=async uid=>(await q('SELECT id,handle,name,color FROM accounts WHERE user_id=$1 ORDER BY id',[uid])).rows;
+async function makeAccount(uid,h,n,client=pool){h=String(h||'').toLowerCase().replace(/^@/,'');n=String(n||'').trim().slice(0,40);if(!HANDLE.test(h))throw Error('Usuário: 3 a 15 letras, números ou _');if(!n)throw Error('Informe um nome');if((await client.query('SELECT 1 FROM accounts WHERE handle=$1',[h])).rowCount)throw Error('Esse @usuário já existe');return (await client.query('INSERT INTO accounts(user_id,handle,name,color) VALUES($1,$2,$3,$4) RETURNING id',[uid,h,n,COLORS[Math.floor(Math.random()*COLORS.length)]])).rows[0].id}
+async function auth(req,res,next){try{const m=/(?:^|; )sid=([a-f0-9]+)/.exec(req.headers.cookie||'');if(!m)return fail(res,401,'Não autenticado');const s=(await q('SELECT * FROM sessions WHERE token=$1',[m[1]])).rows[0];if(!s)return fail(res,401,'Não autenticado');const me=(await q('SELECT * FROM accounts WHERE id=$1',[s.account_id])).rows[0];if(!me)return fail(res,401,'Não autenticado');req.s=s;req.me=me;next()}catch(e){next(e)}}
+async function posts(me,where='',params=[]){return (await q('SELECT p.id,p.body,p.created_at,a.handle,a.name,a.color,(SELECT COUNT(*) FROM likes l WHERE l.post_id=p.id) likes,EXISTS(SELECT 1 FROM likes l WHERE l.post_id=p.id AND l.account_id=$1) liked FROM posts p JOIN accounts a ON a.id=p.account_id '+where+' ORDER BY p.id DESC LIMIT 50',[me,...params])).rows}
+async function info(req){return {email:(await q('SELECT email FROM users WHERE id=$1',[req.s.user_id])).rows[0].email,accounts:await accounts(req.s.user_id),active:req.me.id}}
+async function session(res,uid,aid){const t=crypto.randomBytes(32).toString('hex');await q('INSERT INTO sessions(token,user_id,account_id) VALUES($1,$2,$3)',[t,uid,aid]);res.setHeader('Set-Cookie','sid='+t+'; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000')}
+app.post('/api/auth/register',async(req,res)=>{const c=await pool.connect();try{const email=String(req.body.email||'').trim().toLowerCase(),pw=String(req.body.password||'');if(!/^\S+@\S+\.\S+$/.test(email))throw Error('E-mail inválido');if(pw.length<8)throw Error('A senha precisa ter 8+ caracteres');await c.query('BEGIN');if((await c.query('SELECT 1 FROM users WHERE email=$1',[email])).rowCount)throw Error('E-mail já cadastrado');const uid=(await c.query('INSERT INTO users(email,pass) VALUES($1,$2) RETURNING id',[email,hash(pw)])).rows[0].id;const aid=await makeAccount(uid,req.body.handle,req.body.name,c);const t=crypto.randomBytes(32).toString('hex');await c.query('INSERT INTO sessions(token,user_id,account_id) VALUES($1,$2,$3)',[t,uid,aid]);await c.query('COMMIT');res.setHeader('Set-Cookie','sid='+t+'; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000');res.json({ok:true})}catch(e){await c.query('ROLLBACK');fail(res,400,e.message)}finally{c.release()}});
+app.post('/api/auth/login',async(req,res)=>{const u=(await q('SELECT * FROM users WHERE email=$1',[String(req.body.email||'').trim().toLowerCase()])).rows[0];if(!u||!check(String(req.body.password||''),u.pass))return fail(res,401,'E-mail ou senha incorretos');const a=await accounts(u.id);if(!a.length)return fail(res,401,'Login sem perfil');await session(res,u.id,a[0].id);res.json({ok:true})});
+app.post('/api/auth/logout',auth,async(req,res)=>{await q('DELETE FROM sessions WHERE token=$1',[req.s.token]);res.setHeader('Set-Cookie','sid=; HttpOnly; Path=/; Max-Age=0');res.json({ok:true})});
+app.get('/api/me',auth,async(req,res)=>res.json(await info(req)));
+app.post('/api/accounts',auth,async(req,res)=>{try{if((await accounts(req.s.user_id)).length>=MAX)throw Error('Limite de 5 contas');const id=await makeAccount(req.s.user_id,req.body.handle,req.body.name);await q('UPDATE sessions SET account_id=$1 WHERE token=$2',[id,req.s.token]);req.me.id=id;res.json(await info(req))}catch(e){fail(res,400,e.message)}});
+app.post('/api/accounts/switch',auth,async(req,res)=>{const a=(await q('SELECT id FROM accounts WHERE id=$1 AND user_id=$2',[req.body.id,req.s.user_id])).rows[0];if(!a)return fail(res,403,'Conta inválida');await q('UPDATE sessions SET account_id=$1 WHERE token=$2',[a.id,req.s.token]);req.me.id=a.id;res.json(await info(req))});
+app.patch('/api/accounts/me',auth,async(req,res)=>{const n=String(req.body.name||'').trim().slice(0,40),b=String(req.body.bio||'').trim().slice(0,160);if(!n)return fail(res,400,'Informe um nome');await q('UPDATE accounts SET name=$1,bio=$2 WHERE id=$3',[n,b,req.me.id]);res.json({ok:true})});
+app.get('/api/posts',auth,async(req,res)=>{if(req.query.tab==='following')return res.json(await posts(req.me.id,'WHERE p.account_id IN (SELECT followed_id FROM follows WHERE follower_id=$2) OR p.account_id=$3',[req.me.id,req.me.id]));res.json(await posts(req.me.id))});
+app.post('/api/posts',auth,async(req,res)=>{const b=String(req.body.body||'').trim();if(!b||b.length>280)return fail(res,400,'O post deve ter de 1 a 280 caracteres');const id=(await q('INSERT INTO posts(account_id,body) VALUES($1,$2) RETURNING id',[req.me.id,b])).rows[0].id;res.json((await posts(req.me.id,'WHERE p.id=$2',[id]))[0])});
+app.post('/api/posts/:id/like',auth,async(req,res)=>{const id=Number(req.params.id);if(!(await q('SELECT 1 FROM posts WHERE id=$1',[id])).rowCount)return fail(res,404,'Post não encontrado');const d=await q('DELETE FROM likes WHERE account_id=$1 AND post_id=$2',[req.me.id,id]);if(!d.rowCount)await q('INSERT INTO likes(account_id,post_id) VALUES($1,$2) ON CONFLICT DO NOTHING',[req.me.id,id]);res.json({liked:!d.rowCount,likes:Number((await q('SELECT COUNT(*) n FROM likes WHERE post_id=$1',[id])).rows[0].n)})});
+app.get('/api/search',auth,async(req,res)=>{const t=String(req.query.q||'').trim().replace(/^@/,'');if(!t)return res.json({accounts:[],posts:[]});const l='%'+t.replace(/[%_]/g,'')+'%';res.json({accounts:(await q('SELECT handle,name,color,bio FROM accounts WHERE handle ILIKE $1 OR name ILIKE $1 LIMIT 20',[l])).rows,posts:await posts(req.me.id,'WHERE p.body ILIKE $2',[l])})});
+app.get('/api/suggestions',auth,async(req,res)=>res.json((await q('SELECT handle,name,color FROM accounts WHERE id!=$1 AND user_id!=$2 AND id NOT IN (SELECT followed_id FROM follows WHERE follower_id=$1) ORDER BY RANDOM() LIMIT 4',[req.me.id,req.s.user_id])).rows));
+app.get('/api/profile/:handle',auth,async(req,res)=>{const a=(await q('SELECT * FROM accounts WHERE handle=$1',[req.params.handle.toLowerCase()])).rows[0];if(!a)return fail(res,404,'Perfil não encontrado');const n=(await q('SELECT (SELECT COUNT(*) FROM follows WHERE followed_id=$1) followers,(SELECT COUNT(*) FROM follows WHERE follower_id=$1) following',[a.id])).rows[0];res.json({account:{handle:a.handle,name:a.name,bio:a.bio,color:a.color,created_at:a.created_at,followers:Number(n.followers),following:Number(n.following),is_me:String(a.id)===String(req.me.id),is_following:!!(await q('SELECT 1 FROM follows WHERE follower_id=$1 AND followed_id=$2',[req.me.id,a.id])).rowCount},posts:await posts(req.me.id,'WHERE p.account_id=$2',[a.id])})});
+app.post('/api/follow/:handle',auth,async(req,res)=>{const a=(await q('SELECT id FROM accounts WHERE handle=$1',[req.params.handle.toLowerCase()])).rows[0];if(!a||String(a.id)===String(req.me.id))return fail(res,400,'Não é possível seguir esta conta');const d=await q('DELETE FROM follows WHERE follower_id=$1 AND followed_id=$2',[req.me.id,a.id]);if(!d.rowCount)await q('INSERT INTO follows(follower_id,followed_id) VALUES($1,$2) ON CONFLICT DO NOTHING',[req.me.id,a.id]);res.json({following:!d.rowCount})});
+app.get('/api/dm',auth,async(req,res)=>{const id=req.me.id;res.json((await q('SELECT a.handle,a.name,a.color,m.body,m.created_at FROM messages m JOIN accounts a ON a.id=CASE WHEN m.from_id=$1 THEN m.to_id ELSE m.from_id END WHERE m.id IN (SELECT MAX(id) FROM messages WHERE from_id=$1 OR to_id=$1 GROUP BY CASE WHEN from_id=$1 THEN to_id ELSE from_id END) ORDER BY m.id DESC',[id])).rows)});
+app.get('/api/dm/:handle',auth,async(req,res)=>{const a=(await q('SELECT id,handle,name,color FROM accounts WHERE handle=$1',[req.params.handle.toLowerCase()])).rows[0];if(!a)return fail(res,404,'Perfil não encontrado');res.json({with:a,messages:(await q('SELECT (from_id=$1) mine,body,created_at FROM messages WHERE (from_id=$1 AND to_id=$2) OR (from_id=$2 AND to_id=$1) ORDER BY id LIMIT 200',[req.me.id,a.id])).rows})});
+app.post('/api/dm/:handle',auth,async(req,res)=>{const a=(await q('SELECT id FROM accounts WHERE handle=$1',[req.params.handle.toLowerCase()])).rows[0],b=String(req.body.body||'').trim();if(!a||String(a.id)===String(req.me.id))return fail(res,400,'Destinatário inválido');if(!b||b.length>1000)return fail(res,400,'Mensagem inválida');await q('INSERT INTO messages(from_id,to_id,body) VALUES($1,$2,$3)',[req.me.id,a.id,b]);res.json({ok:true})});
+app.use((e,req,res,next)=>{console.error(e);res.status(500).json({error:'Erro interno do servidor'})});
+app.get('*',(req,res)=>res.sendFile(path.join(__dirname,'public','index.html')));
+module.exports=app;
+if(require.main===module)app.listen(process.env.PORT||3000,()=>console.log('R online'));
