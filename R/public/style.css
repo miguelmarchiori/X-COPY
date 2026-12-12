@@ -489,3 +489,79 @@ dialog.edit-profile-dialog::backdrop{background:#000B;backdrop-filter:blur(3px)}
   .edit-profile-error{margin-inline:12px}
 }
 
+
+
+/* Followers and following lists */
+.pinfo .profile-stats{display:flex;align-items:center;gap:16px;margin-top:10px}
+.profile-stat{
+  display:inline-flex;align-items:baseline;gap:4px;padding:0;
+  border:0;background:transparent;color:var(--mu);
+  font:inherit;font-size:14px;cursor:pointer;
+}
+.profile-stat b{color:var(--tx);font-weight:800}
+.profile-stat:hover{text-decoration:underline;text-underline-offset:3px}
+dialog.follow-list-dialog{
+  width:min(600px,calc(100vw - 28px));
+  max-width:600px;
+  max-height:min(82dvh,720px);
+  padding:0;
+  border:1px solid #34343B;
+  border-radius:18px;
+  overflow:hidden;
+  background:#000;
+  color:var(--tx);
+  box-shadow:0 24px 90px #000B;
+}
+dialog.follow-list-dialog::backdrop{background:#000B;backdrop-filter:blur(3px)}
+.follow-list-modal{display:flex;flex-direction:column;max-height:min(82dvh,720px);min-height:0}
+.follow-list-header{
+  min-height:64px;padding:0 16px;display:flex;align-items:center;gap:18px;
+  border-bottom:1px solid var(--line);background:#000;
+}
+.follow-list-close{
+  width:36px;height:36px;border-radius:50%;color:var(--tx);
+  font-size:29px;font-weight:300;line-height:1;flex:none;
+}
+.follow-list-close:hover{background:#FFFFFF18}
+.follow-list-header>div{display:flex;flex-direction:column;line-height:1.2}
+.follow-list-header strong{font-size:18px;font-weight:800}
+.follow-list-header .mu{font-size:12px;margin-top:3px}
+.follow-list-tabs{display:flex;border-bottom:1px solid var(--line)}
+.follow-list-tabs button{
+  position:relative;flex:1;min-height:52px;padding:0 12px;
+  color:var(--mu);font-size:14px;font-weight:700;
+}
+.follow-list-tabs button:hover{background:#FFFFFF08;color:var(--tx)}
+.follow-list-tabs button.active{color:var(--tx)}
+.follow-list-tabs button.active::after{
+  content:"";position:absolute;bottom:0;left:28%;right:28%;
+  height:4px;border-radius:999px;background:#F5F5F5;
+}
+.follow-list-total{padding:10px 16px;color:#71717A;font-size:12px;border-bottom:1px solid #1D1D24}
+.follow-list-content{overflow-y:auto;overscroll-behavior:contain;min-height:180px;max-height:min(58dvh,530px)}
+.follow-list-row{
+  display:flex;align-items:center;gap:12px;
+  padding:12px 16px;border-bottom:1px solid #1D1D24;
+  transition:background .15s;
+}
+.follow-list-row:hover{background:#FFFFFF06}
+.follow-list-user{display:flex;align-items:center;gap:11px;min-width:0;flex:1;color:var(--tx);text-decoration:none}
+.follow-list-user>.av{width:42px;height:42px;flex:none}
+.follow-list-user-copy{display:flex;flex-direction:column;min-width:0;line-height:1.35}
+.follow-list-user-copy strong{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.follow-list-user-copy .mu{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.follow-list-user:hover strong{text-decoration:underline}
+.follow-list-action{min-width:92px;min-height:34px;padding:0 15px;border-radius:999px;font-size:13px}
+.follow-list-action.on{background:transparent;color:var(--tx);border:1px solid #55555D}
+.follow-list-action.on:hover{border-color:#F4212E;color:#F4212E}
+.follow-list-empty{padding:32px 18px;text-align:center;color:var(--mu)}
+@media(max-width:640px){
+  dialog.follow-list-dialog{width:100vw;max-width:none;max-height:86dvh;margin:auto;border-radius:16px}
+  .follow-list-modal{max-height:86dvh}
+  .follow-list-content{max-height:calc(86dvh - 175px)}
+  .follow-list-row{padding:12px}
+  .follow-list-header{min-height:58px;padding:0 12px}
+  .follow-list-total{padding-inline:12px}
+  .profile-stat{font-size:13px}
+}
+
