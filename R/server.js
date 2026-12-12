@@ -23,8 +23,8 @@ const init=(async()=>{const client=await pool.connect();try{await client.query('
 'CREATE TABLE IF NOT EXISTS bookmarks(account_id BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,post_id BIGINT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,created_at TIMESTAMPTZ DEFAULT NOW(),PRIMARY KEY(account_id,post_id))',
 'CREATE TABLE IF NOT EXISTS follows(follower_id BIGINT REFERENCES accounts(id) ON DELETE CASCADE,followed_id BIGINT REFERENCES accounts(id) ON DELETE CASCADE,PRIMARY KEY(follower_id,followed_id))',
 'CREATE TABLE IF NOT EXISTS messages(id BIGSERIAL PRIMARY KEY,from_id BIGINT REFERENCES accounts(id) ON DELETE CASCADE,to_id BIGINT REFERENCES accounts(id) ON DELETE CASCADE,body TEXT NOT NULL,created_at TIMESTAMPTZ DEFAULT NOW())',
-'CREATE INDEX IF NOT EXISTS idx_posts_acc ON posts(account_id)','CREATE INDEX IF NOT EXISTS idx_posts_account_id_desc ON posts(account_id,id DESC)','CREATE INDEX IF NOT EXISTS idx_likes_post ON likes(post_id)','CREATE INDEX IF NOT EXISTS idx_comments_post ON comments(post_id,id)','CREATE INDEX IF NOT EXISTS idx_reposts_post ON reposts(post_id)','CREATE INDEX IF NOT EXISTS idx_bookmarks_post ON bookmarks(post_id)','CREATE INDEX IF NOT EXISTS idx_follows_followed ON follows(followed_id)','CREATE INDEX IF NOT EXISTS idx_messages_to ON messages(to_id,id DESC)','CREATE INDEX IF NOT EXISTS idx_msg ON messages(from_id,to_id)'
-];for(const statement of ddl)await client.query(statement);await client.query('COMMIT')}catch(error){await client.query('ROLLBACK');throw error}finally{client.release()}})();
+'CREATE INDEX IF NOT EXISTS idx_posts_acc ON posts(account_id)','CREATE INDEX IF NOT EXISTS idx_posts_account_id_desc ON posts(account_id,id DESC)','CREATE INDEX IF NOT EXISTS idx_posts_created_id ON posts(created_at DESC,id DESC)','CREATE INDEX IF NOT EXISTS idx_likes_post ON likes(post_id)','CREATE INDEX IF NOT EXISTS idx_likes_post_account ON likes(post_id,account_id)','CREATE INDEX IF NOT EXISTS idx_comments_post ON comments(post_id,id)','CREATE INDEX IF NOT EXISTS idx_reposts_post ON reposts(post_id)','CREATE INDEX IF NOT EXISTS idx_reposts_created ON reposts(created_at DESC,post_id DESC,account_id DESC)','CREATE INDEX IF NOT EXISTS idx_reposts_post_account ON reposts(post_id,account_id)','CREATE INDEX IF NOT EXISTS idx_bookmarks_post ON bookmarks(post_id)','CREATE INDEX IF NOT EXISTS idx_follows_followed ON follows(followed_id)','CREATE INDEX IF NOT EXISTS idx_messages_to ON messages(to_id,id DESC)','CREATE INDEX IF NOT EXISTS idx_msg ON messages(from_id,to_id)'
+];await client.query(ddl.join(';'));await client.query('COMMIT')}catch(error){await client.query('ROLLBACK');throw error}finally{client.release()}})();
 app.use((req,res,next)=>{
   res.setHeader('X-Content-Type-Options','nosniff');
   res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');
@@ -38,7 +38,7 @@ app.use(async(req,res,next)=>{try{await init;next()}catch(e){console.error(e);fa
 app.use(express.static(path.join(__dirname,'public'),{maxAge:'5m',etag:true}));
 const accounts=async uid=>(await q('SELECT id,handle,name,color,avatar_url,banner_url FROM accounts WHERE user_id=$1 ORDER BY id',[uid])).rows;
 async function makeAccount(uid,h,n,client=pool){h=String(h||'').toLowerCase().replace(/^@/,'');n=String(n||'').trim().slice(0,40);if(!HANDLE.test(h))throw Error('Usuário: 3 a 15 letras, números ou _');if(!n)throw Error('Informe um nome');if((await client.query('SELECT 1 FROM accounts WHERE handle=$1',[h])).rowCount)throw Error('Esse @usuário já existe');return (await client.query('INSERT INTO accounts(user_id,handle,name,color) VALUES($1,$2,$3,$4) RETURNING id',[uid,h,n,COLORS[Math.floor(Math.random()*COLORS.length)]])).rows[0].id}
-async function auth(req,res,next){try{const m=/(?:^|; )sid=([a-f0-9]+)/.exec(req.headers.cookie||'');if(!m)return fail(res,401,'Não autenticado');const s=(await q("SELECT * FROM sessions WHERE token=$1 AND created_at>NOW()-INTERVAL '30 days'",[m[1]])).rows[0];if(!s)return fail(res,401,'Não autenticado');const me=(await q('SELECT * FROM accounts WHERE id=$1',[s.account_id])).rows[0];if(!me)return fail(res,401,'Não autenticado');req.s=s;req.me=me;next()}catch(e){next(e)}}
+async function auth(req,res,next){try{const m=/(?:^|; )sid=([a-f0-9]+)/.exec(req.headers.cookie||'');if(!m)return fail(res,401,'Não autenticado');const row=(await q("SELECT s.token,s.user_id,s.account_id,s.created_at,a.* FROM sessions s JOIN accounts a ON a.id=s.account_id WHERE s.token=$1 AND s.created_at>NOW()-INTERVAL '30 days'",[m[1]])).rows[0];if(!row)return fail(res,401,'Não autenticado');const {token,user_id,account_id,created_at,...account}=row;req.s={token,user_id,account_id,created_at};req.me=account;next()}catch(e){next(e)}}
 async function posts(me,where='',params=[]){return (await q('SELECT p.id,p.body,p.created_at,a.handle,a.name,a.color,a.avatar_url,(SELECT COUNT(*) FROM likes l WHERE l.post_id=p.id) likes,EXISTS(SELECT 1 FROM likes l WHERE l.post_id=p.id AND l.account_id=$1) liked,(SELECT COUNT(*) FROM comments c WHERE c.post_id=p.id) comments,(SELECT COUNT(*) FROM reposts r WHERE r.post_id=p.id) reposts,EXISTS(SELECT 1 FROM reposts r WHERE r.post_id=p.id AND r.account_id=$1) reposted FROM posts p JOIN accounts a ON a.id=p.account_id '+where+' ORDER BY p.id DESC LIMIT 50',[me,...params])).rows}
 async function info(req){const [u,a]=await Promise.all([q('SELECT email FROM users WHERE id=$1',[req.s.user_id]),accounts(req.s.user_id)]);return {email:u.rows[0].email,accounts:a,active:req.me.id}}
 async function session(res,uid,aid){const t=crypto.randomBytes(32).toString('hex');await q('INSERT INTO sessions(token,user_id,account_id) VALUES($1,$2,$3)',[t,uid,aid]);res.setHeader('Set-Cookie','sid='+t+'; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000'+(process.env.NODE_ENV==='production'?'; Secure':''))}
@@ -68,12 +68,64 @@ app.patch('/api/accounts/me/media',auth,async(req,res)=>{
   await q('UPDATE accounts SET '+updates.join(',')+' WHERE id=$'+values.length,values);
   res.json({ok:true});
 });
-async function feed(me,following=false){return (await q(`SELECT * FROM (
-SELECT p.id,p.body,p.created_at,a.handle,a.name,a.color,a.avatar_url,p.account_id original_account_id,NULL::bigint reposter_id,NULL::text reposted_by,NULL::text reposted_by_name,(p.id::text||'-post') feed_key,(SELECT COUNT(*) FROM likes l WHERE l.post_id=p.id) likes,EXISTS(SELECT 1 FROM likes l WHERE l.post_id=p.id AND l.account_id=$1) liked,(SELECT COUNT(*) FROM comments c WHERE c.post_id=p.id) comments,(SELECT COUNT(*) FROM reposts r WHERE r.post_id=p.id) reposts,EXISTS(SELECT 1 FROM reposts r WHERE r.post_id=p.id AND r.account_id=$1) reposted FROM posts p JOIN accounts a ON a.id=p.account_id
-UNION ALL
-SELECT p.id,p.body,r.created_at,a.handle,a.name,a.color,a.avatar_url,p.account_id original_account_id,r.account_id reposter_id,ra.handle reposted_by,ra.name reposted_by_name,(p.id::text||'-repost-'||r.account_id::text) feed_key,(SELECT COUNT(*) FROM likes l WHERE l.post_id=p.id) likes,EXISTS(SELECT 1 FROM likes l WHERE l.post_id=p.id AND l.account_id=$1) liked,(SELECT COUNT(*) FROM comments c WHERE c.post_id=p.id) comments,(SELECT COUNT(*) FROM reposts rr WHERE rr.post_id=p.id) reposts,EXISTS(SELECT 1 FROM reposts rr WHERE rr.post_id=p.id AND rr.account_id=$1) reposted FROM reposts r JOIN posts p ON p.id=r.post_id JOIN accounts a ON a.id=p.account_id JOIN accounts ra ON ra.id=r.account_id
-) f WHERE ($2::boolean=false OR original_account_id IN (SELECT followed_id FROM follows WHERE follower_id=$1) OR original_account_id=$1 OR reposter_id IN (SELECT followed_id FROM follows WHERE follower_id=$1) OR reposter_id=$1) ORDER BY created_at DESC,feed_key LIMIT 50`,[me,following])).rows}
-app.get('/api/posts',auth,async(req,res)=>res.json(await feed(req.me.id,req.query.tab==='following')));
+async function feed(me,following=false,before=null,beforeKey=null,limit=24){
+  const rows=(await q(`
+    WITH feed_items AS (
+      SELECT p.id,p.body,p.created_at,p.account_id AS original_account_id,
+        NULL::bigint AS reposter_id,NULL::text AS reposted_by,NULL::text AS reposted_by_name,
+        (p.id::text||'-post') AS feed_key
+      FROM posts p
+      WHERE $2::boolean=false OR p.account_id=$1
+        OR EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=$1 AND f.followed_id=p.account_id)
+      UNION ALL
+      SELECT p.id,p.body,r.created_at,p.account_id AS original_account_id,
+        r.account_id AS reposter_id,ra.handle AS reposted_by,ra.name AS reposted_by_name,
+        (p.id::text||'-repost-'||r.account_id::text) AS feed_key
+      FROM reposts r
+      JOIN posts p ON p.id=r.post_id
+      JOIN accounts ra ON ra.id=r.account_id
+      WHERE $2::boolean=false OR p.account_id=$1
+        OR EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=$1 AND f.followed_id=p.account_id)
+        OR r.account_id=$1
+        OR EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=$1 AND f.followed_id=r.account_id)
+    ),
+    page AS (
+      SELECT * FROM feed_items f
+      WHERE $3::timestamptz IS NULL OR (f.created_at,f.feed_key)<($3::timestamptz,$4::text)
+      ORDER BY f.created_at DESC,f.feed_key DESC
+      LIMIT $5
+    ),
+    target_posts AS (SELECT DISTINCT id FROM page),
+    like_counts AS (
+      SELECT l.post_id,COUNT(*)::bigint AS likes,BOOL_OR(l.account_id=$1) AS liked
+      FROM likes l JOIN target_posts t ON t.id=l.post_id GROUP BY l.post_id
+    ),
+    comment_counts AS (
+      SELECT c.post_id,COUNT(*)::bigint AS comments
+      FROM comments c JOIN target_posts t ON t.id=c.post_id GROUP BY c.post_id
+    ),
+    repost_counts AS (
+      SELECT r.post_id,COUNT(*)::bigint AS reposts,BOOL_OR(r.account_id=$1) AS reposted
+      FROM reposts r JOIN target_posts t ON t.id=r.post_id GROUP BY r.post_id
+    )
+    SELECT f.id,f.body,f.created_at,a.handle,a.name,a.color,a.avatar_url,
+      f.original_account_id,f.reposter_id,f.reposted_by,f.reposted_by_name,f.feed_key,
+      COALESCE(l.likes,0) AS likes,COALESCE(l.liked,false) AS liked,
+      COALESCE(c.comments,0) AS comments,COALESCE(r.reposts,0) AS reposts,
+      COALESCE(r.reposted,false) AS reposted
+    FROM page f
+    JOIN accounts a ON a.id=f.original_account_id
+    LEFT JOIN like_counts l ON l.post_id=f.id
+    LEFT JOIN comment_counts c ON c.post_id=f.id
+    LEFT JOIN repost_counts r ON r.post_id=f.id
+    ORDER BY f.created_at DESC,f.feed_key DESC
+  `,[me,following,before,beforeKey,limit+1])).rows;
+  const hasMore=rows.length>limit;
+  const items=rows.slice(0,limit);
+  const last=items[items.length-1];
+  return {items,nextCursor:hasMore&&last?{before:last.created_at,key:last.feed_key}:null};
+}
+app.get('/api/posts',auth,async(req,res)=>{const rawLimit=Number(req.query.limit)||24,limit=Math.min(40,Math.max(1,rawLimit));const before=req.query.before?new Date(req.query.before):null;const cursor=before&&!Number.isNaN(before.getTime())?before:null;const beforeKey=cursor?String(req.query.beforeKey||''):null;res.set('Cache-Control','private, no-store');res.json(await feed(req.me.id,req.query.tab==='following',cursor,beforeKey,limit))});
 app.post('/api/posts',auth,async(req,res)=>{const b=String(req.body.body||'').trim();if(!b||b.length>280)return fail(res,400,'O post deve ter de 1 a 280 caracteres');const id=(await q('INSERT INTO posts(account_id,body) VALUES($1,$2) RETURNING id',[req.me.id,b])).rows[0].id;res.json((await posts(req.me.id,'WHERE p.id=$2',[id]))[0])});
 app.post('/api/posts/:id/like',auth,async(req,res)=>{const id=Number(req.params.id);if(!(await q('SELECT 1 FROM posts WHERE id=$1',[id])).rowCount)return fail(res,404,'Post não encontrado');const d=await q('DELETE FROM likes WHERE account_id=$1 AND post_id=$2',[req.me.id,id]);if(!d.rowCount)await q('INSERT INTO likes(account_id,post_id) VALUES($1,$2) ON CONFLICT DO NOTHING',[req.me.id,id]);res.json({liked:!d.rowCount,likes:Number((await q('SELECT COUNT(*) n FROM likes WHERE post_id=$1',[id])).rows[0].n)})});
 app.post('/api/posts/:id/repost',auth,async(req,res)=>{const id=Number(req.params.id);if(!(await q('SELECT 1 FROM posts WHERE id=$1',[id])).rowCount)return fail(res,404,'Post não encontrado');const d=await q('DELETE FROM reposts WHERE account_id=$1 AND post_id=$2',[req.me.id,id]);if(!d.rowCount)await q('INSERT INTO reposts(account_id,post_id) VALUES($1,$2) ON CONFLICT DO NOTHING',[req.me.id,id]);res.json({reposted:!d.rowCount,reposts:Number((await q('SELECT COUNT(*) n FROM reposts WHERE post_id=$1',[id])).rows[0].n)})});
