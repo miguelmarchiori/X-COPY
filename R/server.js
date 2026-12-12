@@ -8,7 +8,7 @@ const app=express(), COLORS=['#E11D48','#7C3AED','#2563EB','#0F766E','#C2410C','
 const q=(s,p=[])=>pool.query(s,p), fail=(r,c,e)=>r.status(c).json({error:e});
 const hash=p=>{const s=crypto.randomBytes(16).toString('hex');return s+':'+crypto.scryptSync(p,s,64).toString('hex')};
 const check=(p,v)=>{try{const [s,h]=v.split(':');const a=Buffer.from(h,'hex'),b=crypto.scryptSync(p,s,64);return a.length===b.length&&crypto.timingSafeEqual(a,b)}catch{return false}};
-const init=(async()=>{const ddl=[
+const init=(async()=>{const client=await pool.connect();try{await client.query('SELECT pg_advisory_lock(78451239)');const ddl=[
 'CREATE TABLE IF NOT EXISTS users(id BIGSERIAL PRIMARY KEY,email TEXT UNIQUE NOT NULL,pass TEXT NOT NULL,created_at TIMESTAMPTZ DEFAULT NOW())',
 'CREATE TABLE IF NOT EXISTS accounts(id BIGSERIAL PRIMARY KEY,user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,handle TEXT UNIQUE NOT NULL,name TEXT NOT NULL,bio TEXT DEFAULT \'\',color TEXT NOT NULL,created_at TIMESTAMPTZ DEFAULT NOW())',
 'CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,account_id BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,created_at TIMESTAMPTZ DEFAULT NOW())',
@@ -17,7 +17,7 @@ const init=(async()=>{const ddl=[
 'CREATE TABLE IF NOT EXISTS follows(follower_id BIGINT REFERENCES accounts(id) ON DELETE CASCADE,followed_id BIGINT REFERENCES accounts(id) ON DELETE CASCADE,PRIMARY KEY(follower_id,followed_id))',
 'CREATE TABLE IF NOT EXISTS messages(id BIGSERIAL PRIMARY KEY,from_id BIGINT REFERENCES accounts(id) ON DELETE CASCADE,to_id BIGINT REFERENCES accounts(id) ON DELETE CASCADE,body TEXT NOT NULL,created_at TIMESTAMPTZ DEFAULT NOW())',
 'CREATE INDEX IF NOT EXISTS idx_posts_acc ON posts(account_id)','CREATE INDEX IF NOT EXISTS idx_msg ON messages(from_id,to_id)'
-];for(const s of ddl)await q(s)})();
+];for(const s of ddl)await client.query(s)}finally{try{await client.query('SELECT pg_advisory_unlock(78451239)')}finally{client.release()}}})();
 app.use(express.json({limit:'10kb'}));
 app.use(async(req,res,next)=>{try{await init;next()}catch(e){console.error(e);fail(res,503,'Banco de dados indisponível')}});
 app.use(express.static(path.join(__dirname,'public')));
