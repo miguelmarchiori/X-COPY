@@ -19,7 +19,7 @@ const init=(async()=>{const client=await pool.connect();try{await client.query('
 'CREATE TABLE IF NOT EXISTS follows(follower_id BIGINT REFERENCES accounts(id) ON DELETE CASCADE,followed_id BIGINT REFERENCES accounts(id) ON DELETE CASCADE,PRIMARY KEY(follower_id,followed_id))',
 'CREATE TABLE IF NOT EXISTS messages(id BIGSERIAL PRIMARY KEY,from_id BIGINT REFERENCES accounts(id) ON DELETE CASCADE,to_id BIGINT REFERENCES accounts(id) ON DELETE CASCADE,body TEXT NOT NULL,created_at TIMESTAMPTZ DEFAULT NOW())',
 'CREATE INDEX IF NOT EXISTS idx_posts_acc ON posts(account_id)','CREATE INDEX IF NOT EXISTS idx_msg ON messages(from_id,to_id)'
-]for(const statement of ddl)await client.query(statement);await client.query('COMMIT')}catch(error){await client.query('ROLLBACK');throw error}finally{client.release()}})();
+];for(const statement of ddl)await client.query(statement);await client.query('COMMIT')}catch(error){await client.query('ROLLBACK');throw error}finally{client.release()}})();
 app.use(express.json({limit:'6mb'}));
 app.use(async(req,res,next)=>{try{await init;next()}catch(e){console.error(e);fail(res,503,'Banco de dados indisponível')}});
 app.use(express.static(path.join(__dirname,'public')));
