@@ -472,7 +472,7 @@ const refreshMe = async (j) => { me = j || await api('/api/me'); shell(); route(
 const forms = {
   login: async (d) => refreshMe((await api('/api/auth/login', 'POST', d), null)),
   register: async (d) => refreshMe((await api('/api/auth/register', 'POST', d), null)),
-  post: async (d, f) => { const p = await api('/api/posts', 'POST', {body:d.body,image:postImageData}); if (!f.isConnected) return; f.reset(); postImageData = null; const preview = $('#post-image-preview'); if (preview) preview.hidden = true; const counter = $('#cnt'), list = $('#list'); if (counter) counter.textContent = 280; if (list?.isConnected) { list.insertAdjacentHTML('afterbegin', postH(p)); list.querySelector('.empty')?.remove(); } },
+  post: async (d, f) => { const p = await api('/api/posts', 'POST', {body:d.body,image:postImageData}); if (!f.isConnected) return; f.reset(); postImageData = null; const preview = $('#post-image-preview'), previewImage = $('#post-image-preview-img'); if (preview) preview.hidden = true; if (previewImage) previewImage.removeAttribute('src'); const counter = $('#cnt'), list = $('#list'); if (counter) counter.textContent = 280; if (list?.isConnected) { list.insertAdjacentHTML('afterbegin', postH(p)); list.querySelector('.empty')?.remove(); } },
   newacc: async (d) => { dlg.close(); location.hash = '#/home'; await refreshMe(await api('/api/accounts', 'POST', d)); },
   edit: async (d) => { await api('/api/accounts/me', 'PATCH', d); profileCache.delete(cur().handle.toLowerCase()); dlg.close(); await refreshMe(); },
   dmgo: async (d, f) => { const h = d.handle.trim().replace(/^@/, '').toLowerCase(); await api('/api/dm/' + encodeURIComponent(h)); if (f.isConnected) location.hash = '#/messages/' + h; },
@@ -507,6 +507,9 @@ document.addEventListener('change', async (e) => {
     } catch (error) {
       postImageData = null;
       input.value = '';
+      const preview = $('#post-image-preview'), image = $('#post-image-preview-img');
+      if (preview) preview.hidden = true;
+      if (image) image.removeAttribute('src');
       alert(error.message);
     } finally {
       if (submit?.isConnected) submit.disabled = false;
