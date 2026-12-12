@@ -16,6 +16,7 @@ const I = {
   bookmark: '<path d="M6 4h12v17l-6-4-6 4z"/>',
   share: '<path d="M12 16V3m-5 5 5-5 5 5"/><path d="M5 12v8h14v-8"/>',
   bell: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/>',
+  image: '<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/>',
 };
 const ic = (n, c = '') => `<svg class="ic ${c}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[n]}</svg>`;
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -37,6 +38,7 @@ async function api(url, method = 'GET', body) {
 
 let me = null, homeTab = 'all', timer = null, notificationTimer = null, viewVersion = 0, suggestionVersion = 0, suggestionsLoaded = false, postBack = '#/home', detailSort = 'relevant', feedCursor = null, feedBusy = false, feedObserver = null;
 const profileCache = new Map(), profileRequests = new Map();
+let postImageData = null;
 const cur = () => me.accounts.find((a) => a.id === me.active);
 const openPost = (id) => { postBack = location.hash || '#/home'; location.hash = '#/post/' + id; };
 
@@ -122,7 +124,8 @@ async function route() {
 const head = (title, back) => `<div class="top"><h1>${back ? `<a class="back" href="${back}" aria-label="Voltar">${ic('back')}</a>` : ''}${title}</h1></div>`;
 const postH = (p) => `<article class="post post-clickable" data-post-id="${p.id}" data-feed-key="${esc(p.feed_key || p.id)}" tabindex="0" aria-label="Abrir post de ${esc(p.name)}">${av(p)}<div class="pb">${p.reposted_by_name ? `<div class="repost-label">${ic('repost')} ${esc(p.reposted_by_name)} repostou</div>` : ''}
   <div class="ph"><a class="nm" href="#/u/${esc(p.handle)}">${esc(p.name)}</a><span class="mu">@${esc(p.handle)} · ${ago(p.created_at)}</span></div>
-  <p class="tx">${esc(p.body)}</p>
+  ${p.body ? `<p class="tx">${esc(p.body)}</p>` : ''}
+  ${p.has_image ? `<img class="post-image" src="/api/posts/${p.id}/image" alt="Imagem anexada à publicação" loading="lazy" decoding="async">` : ''}
   <div class="post-actions">
     <button class="act" data-comment="${p.id}" aria-label="Comentar">${ic('comment')}<span>${p.comments || ''}</span></button>
     <button class="act ${p.reposted ? 'on' : ''}" data-repost="${p.id}" aria-label="Repostar" aria-pressed="${!!p.reposted}">${ic('repost')}<span>${p.reposts || ''}</span></button>
@@ -130,6 +133,38 @@ const postH = (p) => `<article class="post post-clickable" data-post-id="${p.id}
   </div></div></article>`;
 const postsH = (l, msg) => l.length ? l.map(postH).join('') : `<div class="empty">${msg}</div>`;
 
+async function encodePostImage(file) {
+  if (!file || !['image/jpeg','image/png','image/webp'].includes(file.type)) throw Error('Escolha uma imagem JPG, PNG ou WebP.');
+  if (file.size > 12 * 1024 * 1024) throw Error('A imagem original deve ter até 12 MB.');
+  const source = await new Promise((resolve,reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(Error('Não foi possível ler a imagem.'));
+    reader.readAsDataURL(file);
+  });
+  const img = await new Promise((resolve,reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(Error('Arquivo de imagem inválido.'));
+    image.src = source;
+  });
+  if (img.width * img.height > 40000000) throw Error('A resolução original é muito alta. Reduza a imagem antes de enviar.');
+  const maxSide = 1440, scale = Math.min(1, maxSide / Math.max(img.width,img.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1,Math.round(img.width*scale));
+  canvas.height = Math.max(1,Math.round(img.height*scale));
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw Error('Não foi possível processar a imagem.');
+  ctx.drawImage(img,0,0,canvas.width,canvas.height);
+  let data = '';
+  for (const quality of [.84,.78,.72,.66,.60]) {
+    data = canvas.toDataURL('image/webp',quality);
+    if (!data.startsWith('data:image/webp;base64,')) throw Error('Este navegador não conseguiu converter a imagem.');
+    if (data.length <= 2800000) break;
+  }
+  if (data.length > 2800000) throw Error('A imagem ficou muito grande mesmo após a compressão. Escolha outra imagem.');
+  return data;
+}
 function feedSkeleton() {
   return Array.from({ length: 5 }, () => `<div class="feed-skeleton" aria-hidden="true">
     <span class="sk-avatar"></span><div class="sk-content"><span class="sk-line sk-name"></span><span class="sk-line sk-body"></span><span class="sk-line sk-short"></span><div class="sk-actions"><i></i><i></i><i></i><i></i></div></div>
@@ -173,15 +208,27 @@ async function loadFeedPage(append = false, version = viewVersion) {
 }
 async function home(_arg, version = viewVersion) {
   const view = $('#view'); if (!view || version !== viewVersion) return;
-  feedCursor = null; feedBusy = false;
+  feedCursor = null; feedBusy = false; postImageData = null;
   view.innerHTML = `<div class="top"><h1>Início</h1><div class="tabs" role="tablist">
     <button role="tab" data-tab="all" aria-selected="${homeTab === 'all'}">Para você</button>
     <button role="tab" data-tab="following" aria-selected="${homeTab === 'following'}">Seguindo</button></div></div>
-    <form class="composer" data-form="post">${av(cur())}<div style="flex:1">
+    <form class="composer" data-form="post">${av(cur())}<div class="composer-main">
       <label class="sr" style="position:absolute;left:-9999px" for="pt">O que está acontecendo?</label>
       <textarea id="pt" name="body" maxlength="280" placeholder="O que está acontecendo?"></textarea>
+      <div id="post-image-preview" class="post-image-preview" hidden>
+        <img id="post-image-preview-img" alt="Prévia da imagem que será publicada">
+        <button type="button" class="post-image-remove" data-remove-post-image aria-label="Remover imagem">Remover</button>
+      </div>
       <div class="err" role="alert"></div>
-      <div class="bar"><span class="mu" id="cnt">280</span><button class="btn">Postar</button></div></div></form>
+      <div class="bar">
+        <div class="composer-tools">
+          <label class="composer-image-button" for="post-image-file" title="Adicionar imagem" aria-label="Adicionar imagem">${ic('image')}</label>
+          <input id="post-image-file" class="file-input" type="file" accept="image/jpeg,image/png,image/webp">
+          <span class="mu" id="cnt">280</span>
+        </div>
+        <button class="btn composer-submit" type="submit">Postar</button>
+      </div>
+    </div></form>
     <div id="list" aria-live="polite">${feedSkeleton()}</div>
     <div class="feed-more-wrap"><button id="feed-more" class="feed-more" type="button" data-load-more hidden>Carregar mais posts</button></div>`;
   const more = $('#feed-more');
@@ -218,7 +265,8 @@ async function postDetail(id, version = viewVersion) {
           <span class="mu">@${esc(p.handle)}</span>
         </div>
       </div>
-      <p class="tx detail-body">${esc(p.body)}</p>
+      ${p.body ? `<p class="tx detail-body">${esc(p.body)}</p>` : ''}
+      ${p.has_image ? `<img class="post-image detail-post-image" src="/api/posts/${p.id}/image" alt="Imagem anexada à publicação" decoding="async">` : ''}
       <div class="detail-time"><time>${esc(stamp)}</time></div>
       <div class="post-actions detail-actions" aria-label="Ações da publicação">
         <button class="act" data-focus-reply="${p.id}" aria-label="Responder">${ic('comment')}<span>${count(p.comments)}</span></button>
@@ -424,7 +472,7 @@ const refreshMe = async (j) => { me = j || await api('/api/me'); shell(); route(
 const forms = {
   login: async (d) => refreshMe((await api('/api/auth/login', 'POST', d), null)),
   register: async (d) => refreshMe((await api('/api/auth/register', 'POST', d), null)),
-  post: async (d, f) => { const p = await api('/api/posts', 'POST', d); if (!f.isConnected) return; f.reset(); const counter = $('#cnt'), list = $('#list'); if (counter) counter.textContent = 280; if (list?.isConnected) { list.insertAdjacentHTML('afterbegin', postH(p)); list.querySelector('.empty')?.remove(); } },
+  post: async (d, f) => { const p = await api('/api/posts', 'POST', {body:d.body,image:postImageData}); if (!f.isConnected) return; f.reset(); postImageData = null; const preview = $('#post-image-preview'); if (preview) preview.hidden = true; const counter = $('#cnt'), list = $('#list'); if (counter) counter.textContent = 280; if (list?.isConnected) { list.insertAdjacentHTML('afterbegin', postH(p)); list.querySelector('.empty')?.remove(); } },
   newacc: async (d) => { dlg.close(); location.hash = '#/home'; await refreshMe(await api('/api/accounts', 'POST', d)); },
   edit: async (d) => { await api('/api/accounts/me', 'PATCH', d); profileCache.delete(cur().handle.toLowerCase()); dlg.close(); await refreshMe(); },
   dmgo: async (d, f) => { const h = d.handle.trim().replace(/^@/, '').toLowerCase(); await api('/api/dm/' + encodeURIComponent(h)); if (f.isConnected) location.hash = '#/messages/' + h; },
@@ -443,7 +491,29 @@ document.addEventListener('submit', async (e) => {
 document.addEventListener('pointerover', (e) => { const link = e.target.closest('a[href^="#/u/"]'); if (link) prefetchProfile(decodeURIComponent(link.getAttribute('href').slice(4))); });
 document.addEventListener('focusin', (e) => { const link = e.target.closest('a[href^="#/u/"]'); if (link) prefetchProfile(decodeURIComponent(link.getAttribute('href').slice(4))); });
 document.addEventListener('input', (e) => { if (e.target.id === 'pt') { const counter = $('#cnt'); if (counter) counter.textContent = 280 - e.target.value.length; } });
-document.addEventListener('change', async (e) => { if (!e.target.matches('[data-detail-sort]')) return; detailSort = e.target.value; const id = location.hash.split('/')[2]; try { await postDetail(id, viewVersion); } catch (error) { alert(error.message); } });
+document.addEventListener('change', async (e) => {
+  const input = e.target;
+  if (input.id === 'post-image-file' && input.files?.[0]) {
+    const form = input.closest('form'), submit = form?.querySelector('.composer-submit');
+    if (submit) submit.disabled = true;
+    try {
+      const data = await encodePostImage(input.files[0]);
+      if (!input.isConnected || !form?.isConnected) return;
+      postImageData = data;
+      const preview = $('#post-image-preview'), image = $('#post-image-preview-img');
+      if (image) image.src = data;
+      if (preview) preview.hidden = false;
+      const err = form.querySelector('.err'); if (err) err.textContent = '';
+    } catch (error) {
+      postImageData = null;
+      input.value = '';
+      alert(error.message);
+    } finally {
+      if (submit?.isConnected) submit.disabled = false;
+    }
+    return;
+  }
+  if (!input.matches('[data-detail-sort]')) return; detailSort = e.target.value; const id = location.hash.split('/')[2]; try { await postDetail(id, viewVersion); } catch (error) { alert(error.message); } });
 let cropState = null;
 const openCropper = (file, type) => new Promise((resolve,reject) => {
   const reader = new FileReader();
@@ -535,7 +605,7 @@ document.addEventListener('click',async e=>{
 });
 
 document.addEventListener('click', async (e) => {
-  const t = e.target.closest('[data-auth],[data-tab],[data-load-more],[data-reload-feed],[data-like],[data-repost],[data-comment],[data-bookmark],[data-share],[data-focus-reply],[data-scroll-comments],[data-follow],[data-switch],[data-act],[data-close]');
+  const t = e.target.closest('[data-auth],[data-tab],[data-load-more],[data-reload-feed],[data-like],[data-repost],[data-comment],[data-bookmark],[data-share],[data-focus-reply],[data-scroll-comments],[data-remove-post-image],[data-follow],[data-switch],[data-act],[data-close]');
   if (!t) {
     const card = e.target.closest('.post[data-post-id]');
     if (card && !e.target.closest('a,button,input,textarea,form')) { openPost(card.dataset.postId); return; }
@@ -545,6 +615,7 @@ document.addEventListener('click', async (e) => {
   try {
     if (d.auth) authScreen(d.auth);
     else if (d.close !== undefined) dlg.close();
+    else if (d.removePostImage !== undefined) { postImageData = null; const input = $('#post-image-file'), preview = $('#post-image-preview'), image = $('#post-image-preview-img'); if (input) input.value = ''; if (image) image.removeAttribute('src'); if (preview) preview.hidden = true; }
     else if (d.loadMore !== undefined) await loadFeedPage(true, viewVersion);
     else if (d.reloadFeed !== undefined) { feedCursor = null; await loadFeedPage(false, viewVersion); }
     else if (d.tab) { homeTab = d.tab; route(); }
