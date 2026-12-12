@@ -8,6 +8,8 @@ const I = {
   heart: '<path d="M12 21s-8-5.3-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 5.7-8 11-8 11z"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   send: '<path d="m22 2-11 11M22 2l-7 20-4-9-9-4z"/>',
+  comment: '<path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8A8.5 8.5 0 0 1 8.7 3.9a8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8z"/>',
+  repost: '<path d="m17 1 4 4-4 4M3 11V9a4 4 0 0 1 4-4h14M7 23l-4-4 4-4m14-2v2a4 4 0 0 1-4 4H3"/>',
   out: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
   back: '<path d="m15 18-6-6 6-6"/>',
   chev: '<path d="m6 9 6 6 6-6"/>',
@@ -107,7 +109,11 @@ const head = (title, back) => `<div class="top"><h1>${back ? `<a class="back" hr
 const postH = (p) => `<article class="post">${av(p)}<div class="pb">
   <div class="ph"><a class="nm" href="#/u/${esc(p.handle)}">${esc(p.name)}</a><span class="mu">@${esc(p.handle)} · ${ago(p.created_at)}</span></div>
   <p class="tx">${esc(p.body)}</p>
-  <button class="act ${p.liked ? 'on' : ''}" data-like="${p.id}" aria-pressed="${!!p.liked}" aria-label="Curtir">${ic('heart')}<span>${p.likes || ''}</span></button></div></article>`;
+  <div class="post-actions">
+    <button class="act" data-comment="${p.id}" aria-label="Comentar">${ic('comment')}<span>${p.comments || ''}</span></button>
+    <button class="act ${p.reposted ? 'on' : ''}" data-repost="${p.id}" aria-label="Repostar" aria-pressed="${!!p.reposted}">${ic('repost')}<span>${p.reposts || ''}</span></button>
+    <button class="act ${p.liked ? 'on' : ''}" data-like="${p.id}" aria-pressed="${!!p.liked}" aria-label="Curtir">${ic('heart')}<span>${p.likes || ''}</span></button>
+  </div></div></article>`;
 const postsH = (l, msg) => l.length ? l.map(postH).join('') : `<div class="empty">${msg}</div>`;
 
 async function home(_arg, version = viewVersion) {
@@ -196,6 +202,20 @@ async function chat(handle, version = viewVersion) {
   if (version === viewVersion) timer = setInterval(() => draw(false).catch(() => {}), 5000);
 }
 
+async function showComments(id) {
+  const comments = await api(`/api/posts/${id}/comments`);
+  const post = document.querySelector(`[data-comment="${id}"]`)?.closest('.post');
+  const title = post?.querySelector('.tx')?.textContent || 'Comentários';
+  openDlg(`<h2>Comentários</h2>
+    <div class="comment-context">${esc(title)}</div>
+    <div class="comment-list">${comments.length ? comments.map(c => `<div class="comment-item">${av(c,'sm')}<div class="pb"><div class="ph"><b>${esc(c.name)}</b><span class="mu">@${esc(c.handle)} · ${ago(c.created_at)}</span></div><p class="tx">${esc(c.body)}</p></div></div>`).join('') : '<p class="mu comment-empty">Seja o primeiro a comentar.</p>'}</div>
+    <form data-form="comment" data-post="${id}" class="comment-form">
+      <textarea name="body" maxlength="280" placeholder="Escreva uma resposta..." required></textarea>
+      <div class="acts"><button type="button" class="btn ghost" data-close>Fechar</button><button class="btn">Responder</button></div>
+      <div class="err" role="alert"></div>
+    </form>`);
+}
+ 
 // ---------- diálogos ----------
 const dlg = $('#dlg');
 const openDlg = (h) => { if (!dlg || !dlg.isConnected) throw new Error('A janela de edição não está disponível. Recarregue a página.'); dlg.innerHTML = h; dlg.showModal(); dlg.querySelector('input,textarea')?.focus(); };
@@ -219,6 +239,7 @@ const forms = {
   edit: async (d) => { await api('/api/accounts/me', 'PATCH', d); dlg.close(); await refreshMe(); },
   dmgo: async (d, f) => { const h = d.handle.trim().replace(/^@/, '').toLowerCase(); await api('/api/dm/' + encodeURIComponent(h)); if (f.isConnected) location.hash = '#/messages/' + h; },
   send: async (d, f) => { await api('/api/dm/' + f.dataset.h, 'POST', d); if (!f.isConnected) return; f.reset(); const m = $('#msgs'); if (m) m.dataset.n = -1; clearInterval(timer); await chat(f.dataset.h, viewVersion); },
+  comment: async (d, f) => { const id = f.dataset.post; await api(`/api/posts/${id}/comments`, 'POST', d); if (f.isConnected) await showComments(id); },
 };
 document.addEventListener('submit', async (e) => {
   const f = e.target, fn = forms[f.dataset.form]; if (!fn) return;
@@ -320,7 +341,7 @@ document.addEventListener('click',async e=>{
 });
 
 document.addEventListener('click', async (e) => {
-  const t = e.target.closest('[data-auth],[data-tab],[data-like],[data-follow],[data-switch],[data-act],[data-close]');
+  const t = e.target.closest('[data-auth],[data-tab],[data-like],[data-repost],[data-comment],[data-follow],[data-switch],[data-act],[data-close]');
   if (!t) { const m = $('#menu'); if (m && !m.hidden && !e.target.closest('.acc-wrap')) m.hidden = true; return; }
   const d = t.dataset;
   try {
@@ -330,7 +351,11 @@ document.addEventListener('click', async (e) => {
     else if (d.like) {
       const r = await api(`/api/posts/${d.like}/like`, 'POST');
       if (t.isConnected) { t.classList.toggle('on', r.liked); t.setAttribute('aria-pressed', r.liked); const count = t.querySelector('span'); if (count) count.textContent = r.likes || ''; }
-    } else if (d.follow) {
+    } else if (d.repost) {
+      const r = await api(`/api/posts/${d.repost}/repost`, 'POST');
+      if (t.isConnected) { t.classList.toggle('on', r.reposted); t.setAttribute('aria-pressed', r.reposted); const count = t.querySelector('span'); if (count) count.textContent = r.reposts || ''; }
+    } else if (d.comment) { await showComments(d.comment); }
+    else if (d.follow) {
       const r = await api('/api/follow/' + d.follow, 'POST');
       if (t.isConnected) { t.textContent = r.following ? 'Seguindo' : 'Seguir'; t.classList.toggle('on', r.following); const count = $('#fc'); if (count) count.textContent = String(Number(count.textContent) + (r.following ? 1 : -1)); } suggestions();
     } else if (d.switch) { $('#menu').hidden = true; await refreshMe(await api('/api/accounts/switch', 'POST', { id: +d.switch })); }
