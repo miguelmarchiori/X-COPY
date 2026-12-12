@@ -100,7 +100,18 @@ async function suggestions() {
   const list = await api('/api/suggestions').catch(() => []);
   const right = $('#right');
   if (version !== suggestionVersion || !right || !right.isConnected) return;
-  right.innerHTML = `<div class="box"><h2>Quem seguir</h2>${list.length ? list.map((p) => `<a class="row" style="padding:10px 0;border:0" href="#/u/${esc(p.handle)}">${av(p)}<div class="pb"><b>${esc(p.name)}</b><div class="mu">@${esc(p.handle)}</div></div></a>`).join('') : '<p class="mu">Ninguém por aqui ainda. Crie outra conta para testar!</p>'}</div>`;
+  right.innerHTML = `<div class="box"><h2>Quem seguir</h2>${list.length ? list.map((p) => `<a class="row" style="padding:10px 0;border:0" href="#/u/${esc(p.handle)}">${av(p)}<div class="pb"><b>${esc(p.name)}</b><div class="mu">@${esc(p.handle)}</div></div></a>`).join('') : '<p class="mu">Ninguém por aqui ainda. Crie outra conta para testar!'}</div>
+    <footer class="right-footer" aria-label="Informações e políticas do R">
+      <div class="right-footer-links">
+        <a href="https://x.com/tos" target="_blank" rel="noopener noreferrer">Termos</a>
+        <a href="https://x.com/privacy" target="_blank" rel="noopener noreferrer">Privacidade</a>
+        <a href="https://support.x.com/articles/20170514" target="_blank" rel="noopener noreferrer">Cookies</a>
+        <a href="https://help.x.com/resources/accessibility" target="_blank" rel="noopener noreferrer">Acessibilidade</a>
+        <a href="https://business.x.com/help/troubleshooting/how-twitter-ads-work.html?ref=web-twc-ao-gbl-adsinfo&amp;utm_source=twc&amp;utm_medium=web&amp;utm_campaign=ao&amp;utm_content=adsinfo" target="_blank" rel="noopener noreferrer">Informações de anúncios</a>
+        <span>Mais</span>
+      </div>
+      <div class="right-footer-copy">© 2026 R Corp.</div>
+    </footer>`;
 }
 
 // ---------- rotas ----------
