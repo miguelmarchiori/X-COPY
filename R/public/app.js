@@ -106,7 +106,7 @@ async function route() {
   if (version === viewVersion) scrollTo(0, 0);
 }
 const head = (title, back) => `<div class="top"><h1>${back ? `<a class="back" href="${back}" aria-label="Voltar">${ic('back')}</a>` : ''}${title}</h1></div>`;
-const postH = (p) => `<article class="post">${av(p)}<div class="pb">
+const postH = (p) => `<article class="post" data-feed-key="${esc(p.feed_key || p.id)}">${av(p)}<div class="pb">${p.reposted_by_name ? `<div class="repost-label">${ic('repost')} ${esc(p.reposted_by_name)} repostou</div>` : ''}
   <div class="ph"><a class="nm" href="#/u/${esc(p.handle)}">${esc(p.name)}</a><span class="mu">@${esc(p.handle)} · ${ago(p.created_at)}</span></div>
   <p class="tx">${esc(p.body)}</p>
   <div class="post-actions">
