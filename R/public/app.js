@@ -550,7 +550,13 @@ document.addEventListener('paste', async (e) => {
   const imageItem = items.find(item => item.kind === 'file' && /^image\\/(png|jpeg|webp)$/.test(item.type));
   let file = imageItem?.getAsFile() || null;
   const text = e.clipboardData?.getData('text/plain') || '';
-  if (!file && !/^data:image\\/(?:png|jpeg|webp);base64,/.test(text) && !/^https?:\\/\\//.test(text)) return;
+  const dataUrl = /^data:image\\/(?:png|jpeg|webp);base64,/.test(text);
+  let samePostImage = false;
+  try {
+    const url = new URL(text, location.origin);
+    samePostImage = url.origin === location.origin && /^\\/api\\/posts\\/\\d+\\/image$/.test(url.pathname);
+  } catch {}
+  if (!file && !dataUrl && !samePostImage) return;
   e.preventDefault();
   if (!file) {
     try { file = await fileFromClipboardDataUrl(text); } catch {}
