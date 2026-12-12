@@ -575,3 +575,16 @@ dialog.follow-list-dialog::backdrop{background:#000B;backdrop-filter:blur(3px)}
 .follow-list-more:disabled{opacity:.5;cursor:wait}
 .follow-list-more[hidden]{display:none}
 @media(max-width:640px){.follow-list-more{width:calc(100% - 24px);margin:10px 12px 14px}}
+
+
+/* Estado Seguindo: manter contraste no tema escuro */
+.btn.on{
+  background:transparent;
+  color:var(--tx);
+  border:1px solid #55555D;
+}
+.btn.on:hover{
+  background:#FFFFFF0D;
+  color:var(--tx);
+  border-color:#777780;
+}
