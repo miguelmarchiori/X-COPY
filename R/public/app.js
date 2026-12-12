@@ -208,7 +208,7 @@ document.addEventListener('input', (e) => { if (e.target.id === 'pt') $('#cnt').
 document.addEventListener('change', async (e) => {
   const input=e.target.closest('[data-media]'); if(!input || !input.files?.[0]) return;
   const file=input.files[0]; if(file.size>8*1024*1024){alert('A imagem deve ter no máximo 8 MB.');input.value='';return;}
-  if(!/^image\\/(jpeg|png|webp|gif)$/.test(file.type)){alert('Formato de imagem não suportado.');input.value='';return;}
+  if(!/^image\/(jpeg|png|webp|gif)$/.test(file.type)){alert('Formato de imagem não suportado.');input.value='';return;}
   try {
     const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(Error('Não foi possível ler a imagem.'));reader.readAsDataURL(file)});
     let optimized=data;
