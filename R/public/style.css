@@ -342,3 +342,34 @@ dialog .acts{display:flex;gap:8px;justify-content:flex-end}
  .sidebar-post-mobile{font-size:31px}
 }
 
+
+/* Footer de políticas no painel direito, inspirado no X */
+.right-footer{
+  margin-top:auto;
+  padding:4px 16px 18px;
+  color:var(--mu);
+  font-size:11px;
+  line-height:1.8;
+  flex:none;
+}
+.right-footer-links{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  column-gap:9px;
+  row-gap:2px;
+}
+.right-footer a,.right-footer-links span{
+  color:var(--mu);
+  text-decoration:none;
+}
+.right-footer a:hover{
+  text-decoration:underline;
+}
+.right-footer-copy{
+  margin-top:3px;
+  color:#71717A;
+}
+@media(max-width:1292px){
+  .right-footer{display:none}
+}
