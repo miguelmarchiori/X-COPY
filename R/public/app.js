@@ -100,7 +100,7 @@ async function suggestions() {
   const list = await api('/api/suggestions').catch(() => []);
   const right = $('#right');
   if (version !== suggestionVersion || !right || !right.isConnected) return;
-  right.innerHTML = `<div class="box"><h2>Quem seguir</h2>${list.length ? list.map((p) => `<a class="row" style="padding:10px 0;border:0" href="#/u/${esc(p.handle)}">${av(p)}<div class="pb"><b>${esc(p.name)}</b><div class="mu">@${esc(p.handle)}</div></div></a>`).join('') : '<p class="mu">Ninguém por aqui ainda. Crie outra conta para testar!'}</div>
+  right.innerHTML = `<div class="box"><h2>Quem seguir</h2>${list.length ? list.map((p) => `<a class="row" style="padding:10px 0;border:0" href="#/u/${esc(p.handle)}">${av(p)}<div class="pb"><b>${esc(p.name)}</b><div class="mu">@${esc(p.handle)}</div></div></a>`).join('') : '<p class="mu">Ninguém por aqui ainda. Crie outra conta para testar!</p>'}</div>
     <footer class="right-footer" aria-label="Informações e políticas do R">
       <div class="right-footer-links">
         <a href="https://x.com/tos" target="_blank" rel="noopener noreferrer">Termos</a>
