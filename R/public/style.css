@@ -12,7 +12,7 @@ h1,h2{font-family:Inter,system-ui,sans-serif}.logo{font-family:-apple-system,Bli
 /* layout */
 .shell{display:grid;grid-template-columns:240px minmax(0,600px) 300px;justify-content:center;min-height:100vh}
 .side{position:sticky;top:0;height:100vh;padding:16px 12px;display:flex;flex-direction:column;gap:4px}
-.logo{font-size:36px;font-weight:700;color:var(--pr);padding:0 12px 12px;line-height:1}
+.logo{font-family:-apple-system,BlinkMacSystemFont,'Arial Black','Segoe UI',sans-serif;font-size:36px;font-weight:900;letter-spacing:-.12em;color:#fff;padding:0 12px 12px;line-height:1}
 .nav{display:flex;flex-direction:column;gap:4px}
 .nav a,.acc-btn{display:flex;align-items:center;gap:16px;min-height:48px;padding:0 14px;border-radius:999px;font-size:18px;transition:background .2s}
 .nav a:hover,.acc-btn:hover{background:var(--hover)}
@@ -87,7 +87,7 @@ main{border-inline:1px solid var(--line);min-height:100vh}
 .chat{display:flex;flex-direction:column;height:calc(100vh - 57px)}
 .msgs{flex:1;overflow:auto;padding:16px;display:flex;flex-direction:column;gap:8px}
 .bub{max-width:78%;padding:8px 14px;border-radius:18px;background:var(--card);overflow-wrap:anywhere;white-space:pre-wrap}
-.bub.me{align-self:flex-end;background:#F5F5F5}
+.bub.me{align-self:flex-end;background:#F5F5F5;color:#080808}
 .bub small{display:block;font-size:11px;opacity:.7}
 .send{display:flex;gap:8px;padding:12px 16px;border-top:1px solid var(--line)}
 .send .input{border-radius:999px}
