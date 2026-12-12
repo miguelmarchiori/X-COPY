@@ -118,3 +118,7 @@ dialog .acts{display:flex;gap:8px;justify-content:flex-end}
 
 /* profile image uploads */
 .av{overflow:hidden}.av img{width:100%;height:100%;object-fit:cover;border-radius:inherit}.banner{background-position:center;background-size:cover}.media-edit{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 6px}.file-input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}.media-hint{font-size:12px;margin-bottom:12px}
+
+/* image crop preview */
+.crop-help{font-size:13px;margin:-6px 0 14px}.crop-stage{margin:0 auto 16px;max-width:100%;overflow:hidden;background:#050507;border:1px solid var(--line);border-radius:12px;touch-action:none;display:grid;place-items:center}.crop-stage canvas{display:block;width:100%;height:auto;max-height:42vh;object-fit:contain;cursor:grab;touch-action:none}.crop-stage canvas:active{cursor:grabbing}.crop-stage.is-avatar{width:min(320px,100%);border-radius:50%}.crop-stage.is-banner{width:min(540px,100%)}.crop-zoom{margin-bottom:18px}.crop-zoom input{width:100%;accent-color:#fff}.crop-actions{display:flex;justify-content:flex-end;gap:8px}
+@media(max-width:480px){dialog:has(.crop-stage){width:94vw;padding:18px}.crop-stage canvas{max-height:36vh}}
