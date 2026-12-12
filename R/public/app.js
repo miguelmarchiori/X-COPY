@@ -191,7 +191,7 @@ async function fileFromClipboardDataUrl(value) {
   } else {
     let url;
     try { url = new URL(value, location.origin); } catch { return null; }
-    if (url.origin !== location.origin || !/^\/api\/posts\/\\d+\/image$/.test(url.pathname)) return null;
+    if (url.origin !== location.origin || !/^\/api\/posts\/\d+\/image$/.test(url.pathname)) return null;
     const response = await fetch(url.href);
     if (!response.ok) return null;
     blob = await response.blob();
@@ -554,7 +554,7 @@ document.addEventListener('paste', async (e) => {
   let samePostImage = false;
   try {
     const url = new URL(text, location.origin);
-    samePostImage = url.origin === location.origin && /^\/api\/posts\/\\d+\/image$/.test(url.pathname);
+    samePostImage = url.origin === location.origin && /^\/api\/posts\/\d+\/image$/.test(url.pathname);
   } catch {}
   if (!file && !dataUrl && !samePostImage) return;
   e.preventDefault();
