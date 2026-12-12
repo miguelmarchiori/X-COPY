@@ -68,32 +68,40 @@ app.patch('/api/accounts/me/media',auth,async(req,res)=>{
   await q('UPDATE accounts SET '+updates.join(',')+' WHERE id=$'+values.length,values);
   res.json({ok:true});
 });
-async function feed(me,following=false,before=null,beforeKey=null,limit=24){
+async function feed(me,following=false,before=null,beforeId=null,beforeReposterId=null,limit=24){
   const rows=(await q(`
-    WITH feed_items AS (
+    WITH posts_page AS (
       SELECT p.id,p.body,p.created_at,p.account_id AS original_account_id,
-        NULL::bigint AS reposter_id,NULL::text AS reposted_by,NULL::text AS reposted_by_name,
+        0::bigint AS reposter_id,NULL::text AS reposted_by,NULL::text AS reposted_by_name,
         (p.id::text||'-post') AS feed_key
       FROM posts p
-      WHERE $2::boolean=false OR p.account_id=$1
-        OR EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=$1 AND f.followed_id=p.account_id)
-      UNION ALL
+      WHERE ($2::boolean=false OR p.account_id=$1
+        OR EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=$1 AND f.followed_id=p.account_id))
+        AND ($3::timestamptz IS NULL OR (p.created_at,p.id,0::bigint)<($3::timestamptz,$4::bigint,$5::bigint))
+      ORDER BY p.created_at DESC,p.id DESC
+      LIMIT $6
+    ),
+    reposts_page AS (
       SELECT p.id,p.body,r.created_at,p.account_id AS original_account_id,
         r.account_id AS reposter_id,ra.handle AS reposted_by,ra.name AS reposted_by_name,
         (p.id::text||'-repost-'||r.account_id::text) AS feed_key
       FROM reposts r
       JOIN posts p ON p.id=r.post_id
       JOIN accounts ra ON ra.id=r.account_id
-      WHERE $2::boolean=false OR p.account_id=$1
+      WHERE ($2::boolean=false OR p.account_id=$1
         OR EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=$1 AND f.followed_id=p.account_id)
         OR r.account_id=$1
-        OR EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=$1 AND f.followed_id=r.account_id)
+        OR EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=$1 AND f.followed_id=r.account_id))
+        AND ($3::timestamptz IS NULL OR (r.created_at,p.id,r.account_id)<($3::timestamptz,$4::bigint,$5::bigint))
+      ORDER BY r.created_at DESC,p.id DESC,r.account_id DESC
+      LIMIT $6
     ),
     page AS (
-      SELECT * FROM feed_items f
-      WHERE $3::timestamptz IS NULL OR (f.created_at,f.feed_key)<($3::timestamptz,$4::text)
-      ORDER BY f.created_at DESC,f.feed_key DESC
-      LIMIT $5
+      SELECT * FROM posts_page
+      UNION ALL
+      SELECT * FROM reposts_page
+      ORDER BY created_at DESC,id DESC,reposter_id DESC
+      LIMIT $6
     ),
     target_posts AS (SELECT DISTINCT id FROM page),
     like_counts AS (
@@ -118,14 +126,14 @@ async function feed(me,following=false,before=null,beforeKey=null,limit=24){
     LEFT JOIN like_counts l ON l.post_id=f.id
     LEFT JOIN comment_counts c ON c.post_id=f.id
     LEFT JOIN repost_counts r ON r.post_id=f.id
-    ORDER BY f.created_at DESC,f.feed_key DESC
-  `,[me,following,before,beforeKey,limit+1])).rows;
+    ORDER BY f.created_at DESC,f.id DESC,f.reposter_id DESC
+  `,[me,following,before,beforeId,beforeReposterId,limit+1])).rows;
   const hasMore=rows.length>limit;
   const items=rows.slice(0,limit);
   const last=items[items.length-1];
-  return {items,nextCursor:hasMore&&last?{before:last.created_at,key:last.feed_key}:null};
+  return {items,nextCursor:hasMore&&last?{before:new Date(last.created_at).toISOString(),id:last.id,reposterId:last.reposter_id}:null};
 }
-app.get('/api/posts',auth,async(req,res)=>{const rawLimit=Number(req.query.limit)||24,limit=Math.min(40,Math.max(1,rawLimit));const before=req.query.before?new Date(req.query.before):null;const cursor=before&&!Number.isNaN(before.getTime())?before:null;const beforeKey=cursor?String(req.query.beforeKey||''):null;res.set('Cache-Control','private, no-store');res.json(await feed(req.me.id,req.query.tab==='following',cursor,beforeKey,limit))});
+app.get('/api/posts',auth,async(req,res)=>{const rawLimit=Number(req.query.limit)||24,limit=Math.min(40,Math.max(1,rawLimit));const before=req.query.before?new Date(req.query.before):null;const cursorId=String(req.query.beforeId||'');const validCursor=before&&!Number.isNaN(before.getTime())&&/^\\d+$/.test(cursorId);const cursor=validCursor?before:null;const beforeId=validCursor?cursorId:null;const beforeReposterId=validCursor&&/^\\d+$/.test(String(req.query.beforeReposterId||''))?String(req.query.beforeReposterId):null;res.set('Cache-Control','private, no-store');res.json(await feed(req.me.id,req.query.tab==='following',cursor,beforeId,beforeReposterId,limit))});
 app.post('/api/posts',auth,async(req,res)=>{const b=String(req.body.body||'').trim();if(!b||b.length>280)return fail(res,400,'O post deve ter de 1 a 280 caracteres');const id=(await q('INSERT INTO posts(account_id,body) VALUES($1,$2) RETURNING id',[req.me.id,b])).rows[0].id;res.json((await posts(req.me.id,'WHERE p.id=$2',[id]))[0])});
 app.post('/api/posts/:id/like',auth,async(req,res)=>{const id=Number(req.params.id);if(!(await q('SELECT 1 FROM posts WHERE id=$1',[id])).rowCount)return fail(res,404,'Post não encontrado');const d=await q('DELETE FROM likes WHERE account_id=$1 AND post_id=$2',[req.me.id,id]);if(!d.rowCount)await q('INSERT INTO likes(account_id,post_id) VALUES($1,$2) ON CONFLICT DO NOTHING',[req.me.id,id]);res.json({liked:!d.rowCount,likes:Number((await q('SELECT COUNT(*) n FROM likes WHERE post_id=$1',[id])).rows[0].n)})});
 app.post('/api/posts/:id/repost',auth,async(req,res)=>{const id=Number(req.params.id);if(!(await q('SELECT 1 FROM posts WHERE id=$1',[id])).rowCount)return fail(res,404,'Post não encontrado');const d=await q('DELETE FROM reposts WHERE account_id=$1 AND post_id=$2',[req.me.id,id]);if(!d.rowCount)await q('INSERT INTO reposts(account_id,post_id) VALUES($1,$2) ON CONFLICT DO NOTHING',[req.me.id,id]);res.json({reposted:!d.rowCount,reposts:Number((await q('SELECT COUNT(*) n FROM reposts WHERE post_id=$1',[id])).rows[0].n)})});
