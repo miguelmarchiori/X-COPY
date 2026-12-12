@@ -4,7 +4,7 @@ R é uma rede social inspirada no X, construída com Express, PostgreSQL e JavaS
 
 ## Requisitos
 
-- Node.js 22.x
+- Node.js 26.x
 - PostgreSQL (Neon recomendado)
 - Uma variável de ambiente `DATABASE_URL`
 
@@ -29,7 +29,7 @@ O schema e os índices são inicializados automaticamente. A inicialização usa
 - Root Directory: `R`
 - Framework: Express / Other
 - Environment Variable obrigatória: `DATABASE_URL` (Production, Preview e Development conforme necessário)
-- Runtime: Node.js 22.x
+- Runtime: Node.js 26.x
 
 A Vercel publica automaticamente os commits da branch de produção. A rota `/api/health` verifica a conectividade com o banco e responde com JSON.
 
