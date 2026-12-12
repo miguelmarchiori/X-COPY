@@ -217,7 +217,7 @@ const forms = {
   post: async (d, f) => { const p = await api('/api/posts', 'POST', d); if (!f.isConnected) return; f.reset(); const counter = $('#cnt'), list = $('#list'); if (counter) counter.textContent = 280; if (list?.isConnected) { list.insertAdjacentHTML('afterbegin', postH(p)); list.querySelector('.empty')?.remove(); } },
   newacc: async (d) => { dlg.close(); location.hash = '#/home'; await refreshMe(await api('/api/accounts', 'POST', d)); },
   edit: async (d) => { await api('/api/accounts/me', 'PATCH', d); dlg.close(); await refreshMe(); },
-  dmgo: async (d) => { const h = d.handle.trim().replace(/^@/, '').toLowerCase(); await api('/api/dm/' + encodeURIComponent(h)); location.hash = '#/messages/' + h; },
+  dmgo: async (d, f) => { const h = d.handle.trim().replace(/^@/, '').toLowerCase(); await api('/api/dm/' + encodeURIComponent(h)); if (f.isConnected) location.hash = '#/messages/' + h; },
   send: async (d, f) => { await api('/api/dm/' + f.dataset.h, 'POST', d); if (!f.isConnected) return; f.reset(); const m = $('#msgs'); if (m) m.dataset.n = -1; clearInterval(timer); await chat(f.dataset.h, viewVersion); },
 };
 document.addEventListener('submit', async (e) => {
@@ -228,7 +228,7 @@ document.addEventListener('submit', async (e) => {
   try { await fn(Object.fromEntries(new FormData(f)), f); } catch (x) { if (err) err.textContent = x.message; }
   if (btn) btn.disabled = false;
 });
-document.addEventListener('input', (e) => { if (e.target.id === 'pt') const counter = $('#cnt'); if (counter) counter.textContent = 280 - e.target.value.length; });
+document.addEventListener('input', (e) => { if (e.target.id === 'pt') { const counter = $('#cnt'); if (counter) counter.textContent = 280 - e.target.value.length; } });
 let cropState = null;
 const openCropper = (file, type) => new Promise((resolve,reject) => {
   const reader = new FileReader();
