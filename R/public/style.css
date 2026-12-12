@@ -588,3 +588,31 @@ dialog.follow-list-dialog::backdrop{background:#000B;backdrop-filter:blur(3px)}
   color:var(--tx);
   border-color:#777780;
 }
+
+
+/* Autocomplete e links de menções */
+.mention-wrap{position:relative;width:100%;min-width:0}
+.mention-wrap textarea{display:block;width:100%}
+.mention-menu{
+  position:absolute;z-index:90;top:calc(100% + 7px);left:0;right:0;
+  max-height:min(320px,45vh);overflow-y:auto;overscroll-behavior:contain;
+  padding:5px;border:1px solid #34343B;border-radius:14px;
+  background:#000;box-shadow:0 14px 42px #000C;
+}
+.mention-menu[hidden]{display:none}
+.mention-option{
+  display:flex;align-items:center;gap:11px;width:100%;min-height:58px;
+  padding:8px 10px;border:0;border-radius:10px;text-align:left;
+  background:transparent;color:var(--tx);cursor:pointer;
+}
+.mention-option:hover,.mention-option.active{background:#18181B}
+.mention-option .av{width:38px;height:38px;flex:none}
+.mention-option-copy{display:flex;flex-direction:column;min-width:0;line-height:1.35}
+.mention-option-copy b{font-size:14px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mention-option-copy .mu{font-size:13px}
+.mention-link{color:#1D9BF0;text-decoration:none;font-weight:500}
+.mention-link:hover{text-decoration:underline;text-underline-offset:2px}
+@media(max-width:640px){
+  .mention-menu{max-height:min(280px,40vh);border-radius:12px}
+  .mention-option{min-height:54px;padding:7px 9px}
+}
