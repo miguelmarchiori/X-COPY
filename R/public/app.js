@@ -132,7 +132,7 @@ async function home(_arg, version = viewVersion) {
 }
 
 async function postDetail(id, version = viewVersion) {
-  if (!/^\\d+$/.test(String(id || ''))) throw Error('Post não encontrado.');
+  if (!/^\d+$/.test(String(id || ''))) throw Error('Post não encontrado.');
   const [p, comments] = await Promise.all([
     api('/api/posts/' + encodeURIComponent(id)),
     api('/api/posts/' + encodeURIComponent(id) + '/comments')
