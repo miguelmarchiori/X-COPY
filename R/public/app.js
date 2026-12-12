@@ -15,6 +15,7 @@ const I = {
   chev: '<path d="m6 9 6 6 6-6"/>',
   bookmark: '<path d="M6 4h12v17l-6-4-6 4z"/>',
   share: '<path d="M12 16V3m-5 5 5-5 5 5"/><path d="M5 12v8h14v-8"/>',
+  bell: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/>',
 };
 const ic = (n, c = '') => `<svg class="ic ${c}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[n]}</svg>`;
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -34,13 +35,14 @@ async function api(url, method = 'GET', body) {
   return j;
 }
 
-let me = null, homeTab = 'all', timer = null, viewVersion = 0, suggestionVersion = 0, suggestionsLoaded = false, postBack = '#/home', detailSort = 'relevant', feedCursor = null, feedBusy = false, feedObserver = null;
+let me = null, homeTab = 'all', timer = null, notificationTimer = null, viewVersion = 0, suggestionVersion = 0, suggestionsLoaded = false, postBack = '#/home', detailSort = 'relevant', feedCursor = null, feedBusy = false, feedObserver = null;
+const profileCache = new Map(), profileRequests = new Map();
 const cur = () => me.accounts.find((a) => a.id === me.active);
 const openPost = (id) => { postBack = location.hash || '#/home'; location.hash = '#/post/' + id; };
 
 // ---------- autenticação ----------
 function authScreen(mode = 'login') {
-  viewVersion++; clearInterval(timer);
+  viewVersion++; clearInterval(timer); clearInterval(notificationTimer);
   const reg = mode === 'register';
   $('#app').innerHTML = `<div class="auth"><div class="card">
     <div class="logo">R</div><p class="sub">${reg ? "Um único login para gerenciar até 5 perfis." : "Entre com seu e-mail e senha."}</p>
@@ -66,6 +68,7 @@ function shell() {
       <nav class="nav" aria-label="Principal">
         <a href="#/home" data-n="home">${ic('home')}<span>Início</span></a>
         <a href="#/search" data-n="search">${ic('search')}<span>Buscar</span></a>
+        <a href="#/notifications" data-n="notifications" class="nav-notifications">${ic('bell')}<span>Notificações</span><span id="notification-badge" class="notification-badge" hidden></span></a>
         <a href="#/messages" data-n="messages">${ic('mail')}<span>Mensagens</span></a>
         <a href="#/u/${esc(a.handle)}" data-n="u">${ic('user')}<span>Perfil</span></a>
       </nav>
@@ -85,6 +88,9 @@ function shell() {
     <aside class="right" id="right"></aside></div>`;
   suggestionVersion++;
   suggestionsLoaded = false;
+  refreshNotificationBadge();
+  clearInterval(notificationTimer);
+  notificationTimer = setInterval(() => { if (!document.hidden && me) refreshNotificationBadge(); }, 45000);
 }
 async function suggestions() {
   const version = ++suggestionVersion;
@@ -105,7 +111,7 @@ async function route() {
     const on = l.dataset.n === seg && (seg !== 'u' || arg === cur().handle);
     on ? l.setAttribute('aria-current', 'page') : l.removeAttribute('aria-current');
   });
-  const v = { home, search, messages, u: profile, post: postDetail }[seg] || home;
+  const v = { home, search, messages, u: profile, post: postDetail, notifications: notificationsPage }[seg] || home;
   try { await v(arg, version); }
   catch (e) { const view = $('#view'); if (version === viewVersion && view?.isConnected) view.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
   if (version === viewVersion) {
