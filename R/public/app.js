@@ -570,7 +570,10 @@ document.addEventListener('copy', (e) => {
     ? document.activeElement : null;
   const inComposer = e.target.closest?.('.composer');
   const source = activeImage?.src || (inComposer ? postImageData : null);
-  if (!source || (window.getSelection()?.toString() || '').length) return;
+  const active = document.activeElement;
+  const selectedInputText = active && typeof active.selectionStart === 'number'
+    && active.selectionStart !== active.selectionEnd;
+  if (!source || selectedInputText || (window.getSelection()?.toString() || '').length) return;
   e.preventDefault();
   e.clipboardData?.setData('text/plain', source);
   e.clipboardData?.setData('text/html', '<img src="' + source + '" alt="Imagem copiada do R">');
