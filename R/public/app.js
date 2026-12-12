@@ -139,7 +139,8 @@ async function loadFeedPage(append = false, version = viewVersion) {
   const params = new URLSearchParams({ tab: homeTab, limit: '24' });
   if (append && feedCursor) {
     params.set('before', feedCursor.before);
-    params.set('beforeKey', feedCursor.key);
+    params.set('beforeId', feedCursor.id);
+    params.set('beforeReposterId', feedCursor.reposterId);
   }
   try {
     const page = await api('/api/posts?' + params.toString());
