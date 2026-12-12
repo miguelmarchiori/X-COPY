@@ -519,7 +519,7 @@ async function showComments(id) {
  
 // ---------- diálogos ----------
 const dlg = $('#dlg');
-const openDlg = (h) => { if (!dlg || !dlg.isConnected) throw new Error('A janela de edição não está disponível. Recarregue a página.'); dlg.innerHTML = h; if (!dlg.open) dlg.showModal(); dlg.querySelector('[autofocus],input:not([type="file"]),textarea,button')?.focus(); };
+const openDlg = (h) => { if (!dlg || !dlg.isConnected) throw new Error('A janela de edição não está disponível. Recarregue a página.'); dlg.innerHTML = h; if (!dlg.open) dlg.showModal(); (dlg.querySelector('[autofocus]') || dlg.querySelector('input:not([type="file"]),textarea,button'))?.focus(); };
 const accForm = () => openDlg(`<h2>Adicionar outra conta</h2><form data-form="newacc" novalidate>
   <label class="field"><span>Nome</span><input name="name" maxlength="40" required></label>
   <label class="field"><span>@usuário</span><input name="handle" maxlength="15" autocapitalize="none" required></label>
