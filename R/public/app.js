@@ -175,7 +175,7 @@ async function postDetail(id, version = viewVersion) {
         <option value="recent" ${detailSort === 'recent' ? 'selected' : ''}>Mais recentes</option>
         <option value="oldest" ${detailSort === 'oldest' ? 'selected' : ''}>Mais antigos</option>
       </select>
-      <a class="detail-see-comments" href="#post-replies">Ver comentários <span>›</span></a>
+      <button type="button" class="detail-see-comments" data-scroll-comments>Ver comentários <span>›</span></button>
     </div>
     <form class="detail-reply" data-form="detail-comment" data-post="${p.id}">
       ${av(cur())}
@@ -416,7 +416,7 @@ document.addEventListener('click',async e=>{
 });
 
 document.addEventListener('click', async (e) => {
-  const t = e.target.closest('[data-auth],[data-tab],[data-like],[data-repost],[data-comment],[data-bookmark],[data-share],[data-focus-reply],[data-follow],[data-switch],[data-act],[data-close]');
+  const t = e.target.closest('[data-auth],[data-tab],[data-like],[data-repost],[data-comment],[data-bookmark],[data-share],[data-focus-reply],[data-scroll-comments],[data-follow],[data-switch],[data-act],[data-close]');
   if (!t) {
     const card = e.target.closest('.post[data-post-id]');
     if (card && !e.target.closest('a,button,input,textarea,form')) { openPost(card.dataset.postId); return; }
@@ -434,6 +434,7 @@ document.addEventListener('click', async (e) => {
       const r = await api(`/api/posts/${d.repost}/repost`, 'POST');
       if (t.isConnected) { t.classList.toggle('on', r.reposted); t.setAttribute('aria-pressed', r.reposted); const count = t.querySelector('span'); if (count) count.textContent = r.reposts || ''; const stat = $('.detail-stats span:nth-child(1) b'); if (stat) stat.textContent = r.reposts; }
     } else if (d.comment) { openPost(d.comment); }
+    else if (d.scrollComments !== undefined) { $('#post-replies')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
     else if (d.focusReply) {
       const field = $('#detail-reply');
       field?.focus();
