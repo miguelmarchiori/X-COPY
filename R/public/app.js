@@ -34,7 +34,7 @@ async function api(url, method = 'GET', body) {
   return j;
 }
 
-let me = null, homeTab = 'all', timer = null, viewVersion = 0, suggestionVersion = 0, postBack = '#/home', detailSort = 'relevant', feedCursor = null, feedBusy = false;
+let me = null, homeTab = 'all', timer = null, viewVersion = 0, suggestionVersion = 0, suggestionsLoaded = false, postBack = '#/home', detailSort = 'relevant', feedCursor = null, feedBusy = false, feedObserver = null;
 const cur = () => me.accounts.find((a) => a.id === me.active);
 const openPost = (id) => { postBack = location.hash || '#/home'; location.hash = '#/post/' + id; };
 
@@ -83,7 +83,8 @@ function shell() {
     </header>
     <main id="view" tabindex="-1"></main>
     <aside class="right" id="right"></aside></div>`;
-  suggestions();
+  suggestionVersion++;
+  suggestionsLoaded = false;
 }
 async function suggestions() {
   const version = ++suggestionVersion;
@@ -97,6 +98,7 @@ async function suggestions() {
 async function route() {
   if (!me) return;
   clearInterval(timer);
+  if (feedObserver) { feedObserver.disconnect(); feedObserver = null; }
   const version = ++viewVersion;
   const [seg = 'home', arg] = (location.hash.slice(2) || 'home').split('/');
   document.querySelectorAll('.nav a').forEach((l) => {
@@ -106,7 +108,10 @@ async function route() {
   const v = { home, search, messages, u: profile, post: postDetail }[seg] || home;
   try { await v(arg, version); }
   catch (e) { const view = $('#view'); if (version === viewVersion && view?.isConnected) view.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
-  if (version === viewVersion) scrollTo(0, 0);
+  if (version === viewVersion) {
+    scrollTo(0, 0);
+    if (!suggestionsLoaded) { suggestionsLoaded = true; suggestions(); }
+  }
 }
 const head = (title, back) => `<div class="top"><h1>${back ? `<a class="back" href="${back}" aria-label="Voltar">${ic('back')}</a>` : ''}${title}</h1></div>`;
 const postH = (p) => `<article class="post post-clickable" data-post-id="${p.id}" data-feed-key="${esc(p.feed_key || p.id)}" tabindex="0" aria-label="Abrir post de ${esc(p.name)}">${av(p)}<div class="pb">${p.reposted_by_name ? `<div class="repost-label">${ic('repost')} ${esc(p.reposted_by_name)} repostou</div>` : ''}
@@ -172,6 +177,13 @@ async function home(_arg, version = viewVersion) {
       <div class="bar"><span class="mu" id="cnt">280</span><button class="btn">Postar</button></div></div></form>
     <div id="list" aria-live="polite">${feedSkeleton()}</div>
     <div class="feed-more-wrap"><button id="feed-more" class="feed-more" type="button" data-load-more hidden>Carregar mais posts</button></div>`;
+  const more = $('#feed-more');
+  if (more && 'IntersectionObserver' in window) {
+    feedObserver = new IntersectionObserver((entries) => {
+      if (entries.some(entry => entry.isIntersecting) && feedCursor && !feedBusy) loadFeedPage(true, viewVersion);
+    }, { rootMargin: '900px 0px' });
+    feedObserver.observe(more);
+  }
   await loadFeedPage(false, version);
 }
 
