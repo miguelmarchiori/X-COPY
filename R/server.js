@@ -48,9 +48,9 @@ async function notify(recipientId,actorId,type,postId=null,commentId=null){if(!r
 async function notifyMentions(body,actorId,postId,commentId=null,skipId=null){
   const handles=[...new Set([...String(body||'').matchAll(/(^|[^A-Za-z0-9_])@([a-z0-9_]{3,15})(?![a-z0-9_])/gi)].map(match=>match[2].toLowerCase()))];
   if(!handles.length)return;
-  await q(\`INSERT INTO notifications(recipient_id,actor_id,type,post_id,comment_id)
+  await q(`INSERT INTO notifications(recipient_id,actor_id,type,post_id,comment_id)
     SELECT a.id,$2,'mention',$3,$4 FROM accounts a
-    WHERE a.handle=ANY($1::text[]) AND a.id<>$2 AND ($5::bigint IS NULL OR a.id<>$5)\`,[handles,actorId,postId,commentId,skipId]);
+    WHERE a.handle=ANY($1::text[]) AND a.id<>$2 AND ($5::bigint IS NULL OR a.id<>$5)`,[handles,actorId,postId,commentId,skipId]);
 }
 async function profilePostsByHandle(handle,viewerId){
   return (await q(`
@@ -189,9 +189,9 @@ app.post('/api/posts/:id/comments',auth,async(req,res)=>{
 app.get('/api/mentions',auth,async(req,res)=>{
   const term=String(req.query.q||'').toLowerCase().replace(/^@/,'').slice(0,15).replace(/[^a-z0-9_]/g,'');
   if(!term)return res.json({accounts:[]});
-  const accounts=(await q(\`SELECT id,handle,name,color,avatar_url FROM accounts a
+  const accounts=(await q(`SELECT id,handle,name,color,avatar_url FROM accounts a
     WHERE a.id<>$3 AND (a.handle ILIKE $1 OR a.name ILIKE $2)
-    ORDER BY CASE WHEN a.handle ILIKE $1 THEN 0 ELSE 1 END,a.handle LIMIT 8\`,[term+'%', '%'+term+'%',req.me.id])).rows;
+    ORDER BY CASE WHEN a.handle ILIKE $1 THEN 0 ELSE 1 END,a.handle LIMIT 8`,[term+'%', '%'+term+'%',req.me.id])).rows;
   res.set('Cache-Control','private, no-store');
   res.json({accounts});
 });
