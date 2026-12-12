@@ -1,1 +1,18 @@
-{"name":"r","version":"1.0.0","description":"R — uma rede social simples","main":"server.js","scripts":{"start":"node server.js"},"dependencies":{"express":"^5.3.0","pg":"^8.16.3"}}
+{
+  "name": "r",
+  "version": "1.0.0",
+  "private": true,
+  "description": "R — rede social com Express e PostgreSQL",
+  "main": "server.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "check": "node --check server.js && node --check api/index.js && node --check public/app.js"
+  },
+  "dependencies": {
+    "express": "5.3.0",
+    "pg": "8.16.3"
+  }
+}
