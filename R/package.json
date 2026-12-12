@@ -1,0 +1,16 @@
+{
+  "name": "r",
+  "version": "1.0.0",
+  "description": "R — uma rede social simples",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "better-sqlite3": "^13.2.0",
+    "express": "^5.3.0"
+  }
+}

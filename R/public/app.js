@@ -1,0 +1,231 @@
+// R — frontend (SPA com rotas por hash). Sem frameworks.
+const $ = (s, r = document) => r.querySelector(s);
+const I = {
+  home: '<path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
+  mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/>',
+  heart: '<path d="M12 21s-8-5.3-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 5.7-8 11-8 11z"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  send: '<path d="m22 2-11 11M22 2l-7 20-4-9-9-4z"/>',
+  out: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
+  back: '<path d="m15 18-6-6 6-6"/>',
+  chev: '<path d="m6 9 6 6 6-6"/>',
+};
+const ic = (n, c = '') => `<svg class="ic ${c}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[n]}</svg>`;
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const av = (a, c = '') => `<span class="av ${c}" style="background:${esc(a.color)}" aria-hidden="true">${esc(a.name[0].toUpperCase())}</span>`;
+const when = (s) => new Date(s.replace(' ', 'T') + 'Z');
+const ago = (s) => {
+  const m = Math.max(0, (Date.now() - when(s)) / 60000);
+  if (m < 1) return 'agora';
+  if (m < 60) return `${Math.floor(m)}min`;
+  if (m < 1440) return `${Math.floor(m / 60)}h`;
+  return when(s).toLocaleDateString('pt-BR', { day: 'numeric', month: 'short' });
+};
+async function api(url, method = 'GET', body) {
+  const r = await fetch(url, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { if (r.status === 401 && me) { me = null; authScreen(); } throw new Error(j.error || 'Erro inesperado'); }
+  return j;
+}
+
+let me = null, homeTab = 'all', timer = null;
+const cur = () => me.accounts.find((a) => a.id === me.active);
+
+// ---------- autenticação ----------
+function authScreen(mode = 'login') {
+  const reg = mode === 'register';
+  $('#app').innerHTML = `<div class="auth"><div class="card">
+    <div class="logo">R</div><p class="sub">Veja o que está acontecendo agora.</p>
+    <div class="tabs" role="tablist">
+      <button role="tab" aria-selected="${!reg}" data-auth="login">Entrar</button>
+      <button role="tab" aria-selected="${reg}" data-auth="register">Criar conta</button></div>
+    <form data-form="${mode}" novalidate>
+      ${reg ? `<label class="field"><span>Nome</span><input name="name" maxlength="40" autocomplete="name" required></label>
+      <label class="field"><span>@usuário</span><input name="handle" maxlength="15" autocapitalize="none" autocomplete="username" required></label>` : ''}
+      <label class="field"><span>E-mail</span><input name="email" type="email" autocomplete="email" required></label>
+      <label class="field"><span>Senha ${reg ? '(mín. 8 caracteres)' : ''}</span><input name="password" type="password" autocomplete="${reg ? 'new-password' : 'current-password'}" required></label>
+      <div class="err" role="alert"></div>
+      <button class="btn">${reg ? 'Criar conta' : 'Entrar'}</button>
+    </form></div></div>`;
+}
+
+// ---------- shell ----------
+function shell() {
+  const a = cur();
+  $('#app').innerHTML = `<div class="shell">
+    <header class="side">
+      <div class="logo" aria-label="R">R</div>
+      <nav class="nav" aria-label="Principal">
+        <a href="#/home" data-n="home">${ic('home')}<span>Início</span></a>
+        <a href="#/search" data-n="search">${ic('search')}<span>Buscar</span></a>
+        <a href="#/messages" data-n="messages">${ic('mail')}<span>Mensagens</span></a>
+        <a href="#/u/${esc(a.handle)}" data-n="u">${ic('user')}<span>Perfil</span></a>
+      </nav>
+      <div class="acc-wrap">
+        <div class="menu" id="menu" hidden role="menu">
+          ${me.accounts.map((x) => `<button role="menuitem" data-switch="${x.id}" class="${x.id === me.active ? 'on' : ''}">${av(x, 'sm')}<span>${esc(x.name)}<br><small class="mu">@${esc(x.handle)}</small></span></button>`).join('')}
+          <hr>
+          <button role="menuitem" data-act="newacc">${ic('plus')} Adicionar outra conta</button>
+          <button role="menuitem" data-act="logout">${ic('out')} Sair</button>
+        </div>
+        <button class="acc-btn" data-act="menu" aria-haspopup="true" aria-expanded="false" aria-label="Trocar de conta">
+          ${av(a)}<span class="who"><b>${esc(a.name)}</b><span class="mu">@${esc(a.handle)}</span></span>${ic('chev')}
+        </button>
+      </div>
+    </header>
+    <main id="view" tabindex="-1"></main>
+    <aside class="right" id="right"></aside></div>`;
+  suggestions();
+}
+async function suggestions() {
+  const list = await api('/api/suggestions').catch(() => []);
+  $('#right').innerHTML = `<div class="box"><h2>Quem seguir</h2>${list.length ? list.map((p) => `<a class="row" style="padding:10px 0;border:0" href="#/u/${esc(p.handle)}">${av(p)}<div class="pb"><b>${esc(p.name)}</b><div class="mu">@${esc(p.handle)}</div></div></a>`).join('') : '<p class="mu">Ninguém por aqui ainda. Crie outra conta para testar!</p>'}</div>`;
+}
+
+// ---------- rotas ----------
+async function route() {
+  if (!me) return;
+  clearInterval(timer);
+  const [seg = 'home', arg] = (location.hash.slice(2) || 'home').split('/');
+  document.querySelectorAll('.nav a').forEach((l) => {
+    const on = l.dataset.n === seg && (seg !== 'u' || arg === cur().handle);
+    on ? l.setAttribute('aria-current', 'page') : l.removeAttribute('aria-current');
+  });
+  const v = { home, search, messages, u: profile }[seg] || home;
+  try { await v(arg); } catch (e) { $('#view').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+  scrollTo(0, 0);
+}
+const head = (title, back) => `<div class="top"><h1>${back ? `<a class="back" href="${back}" aria-label="Voltar">${ic('back')}</a>` : ''}${title}</h1></div>`;
+const postH = (p) => `<article class="post">${av(p)}<div class="pb">
+  <div class="ph"><a class="nm" href="#/u/${esc(p.handle)}">${esc(p.name)}</a><span class="mu">@${esc(p.handle)} · ${ago(p.created_at)}</span></div>
+  <p class="tx">${esc(p.body)}</p>
+  <button class="act ${p.liked ? 'on' : ''}" data-like="${p.id}" aria-pressed="${!!p.liked}" aria-label="Curtir">${ic('heart')}<span>${p.likes || ''}</span></button></div></article>`;
+const postsH = (l, msg) => l.length ? l.map(postH).join('') : `<div class="empty">${msg}</div>`;
+
+async function home() {
+  $('#view').innerHTML = `<div class="top"><h1>Início</h1><div class="tabs" role="tablist">
+    <button role="tab" data-tab="all" aria-selected="${homeTab === 'all'}">Para você</button>
+    <button role="tab" data-tab="following" aria-selected="${homeTab === 'following'}">Seguindo</button></div></div>
+    <form class="composer" data-form="post">${av(cur())}<div style="flex:1">
+      <label class="sr" style="position:absolute;left:-9999px" for="pt">O que está acontecendo?</label>
+      <textarea id="pt" name="body" maxlength="280" placeholder="O que está acontecendo?"></textarea>
+      <div class="err" role="alert"></div>
+      <div class="bar"><span class="mu" id="cnt">280</span><button class="btn">Postar</button></div></div></form>
+    <div id="list" aria-live="polite"></div>`;
+  const l = await api('/api/posts?tab=' + homeTab);
+  $('#list').innerHTML = postsH(l, homeTab === 'following' ? 'Siga contas para ver os posts delas aqui.' : 'Nenhum post ainda. Seja o primeiro!');
+}
+
+async function search() {
+  $('#view').innerHTML = `${head('Buscar')}<div class="search"><label class="sr" style="position:absolute;left:-9999px" for="q">Buscar</label>
+    <input class="input" id="q" type="search" placeholder="Buscar pessoas e posts" autocomplete="off"></div><div id="res"></div>`;
+  let t; $('#q').focus();
+  $('#q').oninput = (e) => { clearTimeout(t); t = setTimeout(async () => {
+    const v = e.target.value.trim();
+    if (!v) return ($('#res').innerHTML = '');
+    const r = await api('/api/search?q=' + encodeURIComponent(v));
+    $('#res').innerHTML = (r.accounts.length ? '<h2 style="padding:12px 16px">Pessoas</h2>' + r.accounts.map((p) => `<a class="row" href="#/u/${esc(p.handle)}">${av(p)}<div class="pb"><b>${esc(p.name)}</b> <span class="mu">@${esc(p.handle)}</span><p>${esc(p.bio)}</p></div></a>`).join('') : '')
+      + (r.posts.length ? '<h2 style="padding:12px 16px">Posts</h2>' + r.posts.map(postH).join('') : '')
+      || '<div class="empty">Nada encontrado.</div>';
+  }, 250); };
+}
+
+async function profile(handle = cur().handle) {
+  const { account: a, posts } = await api('/api/profile/' + encodeURIComponent(handle));
+  $('#view').innerHTML = `${head(esc(a.name), '#/home')}
+    <div class="banner" style="--c:${esc(a.color)}"></div>
+    <div class="pinfo"><div class="head">${av(a, 'lg')}<div style="display:flex;gap:8px">
+      ${a.is_me ? '<button class="btn ghost" data-act="edit">Editar perfil</button>' : `<a class="btn ghost" href="#/messages/${esc(a.handle)}" aria-label="Enviar mensagem">${ic('mail')}</a>
+      <button class="btn ${a.is_following ? 'on' : ''}" data-follow="${esc(a.handle)}">${a.is_following ? 'Seguindo' : 'Seguir'}</button>`}</div></div>
+      <h2>${esc(a.name)}</h2><div class="mu">@${esc(a.handle)}</div>
+      ${a.bio ? `<p style="margin-top:8px">${esc(a.bio)}</p>` : ''}
+      <p class="mu" style="margin-top:8px">Entrou em ${when(a.created_at).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })}</p>
+      <div class="stats"><span><b>${a.following}</b> seguindo</span><span><b id="fc">${a.followers}</b> seguidores</span></div></div>
+    ${postsH(posts, 'Ainda sem posts.')}`;
+}
+
+async function messages(handle) {
+  if (handle) return chat(handle);
+  const l = await api('/api/dm');
+  $('#view').innerHTML = `${head('Mensagens')}
+    <form class="search" data-form="dmgo" style="display:flex;gap:8px"><label style="position:absolute;left:-9999px" for="dh">@usuário</label>
+      <input class="input" id="dh" name="handle" placeholder="Nova conversa: @usuário" autocapitalize="none"><button class="btn">Abrir</button></form>
+    <div class="err" role="alert" style="padding:0 16px"></div>
+    ${l.length ? l.map((c) => `<a class="row" href="#/messages/${esc(c.handle)}">${av(c)}<div class="pb"><b>${esc(c.name)}</b> <span class="mu">@${esc(c.handle)} · ${ago(c.created_at)}</span><p class="mu" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.body)}</p></div></a>`).join('') : '<div class="empty">Nenhuma conversa ainda. Abra uma pelo @usuário.</div>'}`;
+}
+async function chat(handle) {
+  const draw = async (first) => {
+    const { with: o, messages: ms } = await api('/api/dm/' + encodeURIComponent(handle));
+    const box = $('#msgs'); if (!first && box && box.dataset.n == ms.length) return;
+    const keep = $('#mt')?.value || '';
+    $('#view').innerHTML = `${head(`${esc(o.name)} <span class="mu" style="font-size:15px;font-weight:400">@${esc(o.handle)}</span>`, '#/messages')}
+      <div class="chat"><div class="msgs" id="msgs" data-n="${ms.length}" aria-live="polite">
+      ${ms.length ? ms.map((m) => `<div class="bub ${m.mine ? 'me' : ''}">${esc(m.body)}<small>${ago(m.created_at)}</small></div>`).join('') : '<div class="empty">Diga olá 👋</div>'}</div>
+      <form class="send" data-form="send" data-h="${esc(o.handle)}"><label style="position:absolute;left:-9999px" for="mt">Mensagem</label>
+        <input class="input" id="mt" name="body" maxlength="1000" autocomplete="off" placeholder="Escreva uma mensagem" value="${esc(keep)}">
+        <button class="btn" aria-label="Enviar">${ic('send')}</button></form></div>`;
+    const m = $('#msgs'); m.scrollTop = m.scrollHeight; if (first || keep) $('#mt').focus();
+  };
+  await draw(true);
+  timer = setInterval(() => draw(false).catch(() => {}), 4000);
+}
+
+// ---------- diálogos ----------
+const dlg = $('#dlg');
+const openDlg = (h) => { dlg.innerHTML = h; dlg.showModal(); dlg.querySelector('input,textarea')?.focus(); };
+const accForm = () => openDlg(`<h2>Adicionar outra conta</h2><form data-form="newacc" novalidate>
+  <label class="field"><span>Nome</span><input name="name" maxlength="40" required></label>
+  <label class="field"><span>@usuário</span><input name="handle" maxlength="15" autocapitalize="none" required></label>
+  <div class="err" role="alert"></div><div class="acts"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn">Criar</button></div></form>`);
+const editForm = async () => { const bio = (await api('/api/profile/' + cur().handle)).account.bio; openDlg(`<h2>Editar perfil</h2><form data-form="edit" novalidate>
+  <label class="field"><span>Nome</span><input name="name" maxlength="40" value="${esc(cur().name)}" required></label>
+  <label class="field"><span>Bio</span><textarea name="bio" maxlength="160" rows="3" style="resize:none">${esc(bio)}</textarea></label>
+  <div class="err" role="alert"></div><div class="acts"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn">Salvar</button></div></form>`); };
+
+// ---------- eventos ----------
+const refreshMe = async (j) => { me = j || await api('/api/me'); shell(); route(); };
+const forms = {
+  login: async (d) => refreshMe((await api('/api/auth/login', 'POST', d), null)),
+  register: async (d) => refreshMe((await api('/api/auth/register', 'POST', d), null)),
+  post: async (d, f) => { const p = await api('/api/posts', 'POST', d); f.reset(); $('#cnt').textContent = 280; $('#list').insertAdjacentHTML('afterbegin', postH(p)); $('#list .empty')?.remove(); },
+  newacc: async (d) => { dlg.close(); location.hash = '#/home'; await refreshMe(await api('/api/accounts', 'POST', d)); },
+  edit: async (d) => { await api('/api/accounts/me', 'PATCH', d); dlg.close(); await refreshMe(); },
+  dmgo: async (d) => { const h = d.handle.trim().replace(/^@/, '').toLowerCase(); await api('/api/dm/' + encodeURIComponent(h)); location.hash = '#/messages/' + h; },
+  send: async (d, f) => { await api('/api/dm/' + f.dataset.h, 'POST', d); f.reset(); const m = $('#msgs'); if (m) m.dataset.n = -1; clearInterval(timer); await chat(f.dataset.h); },
+};
+document.addEventListener('submit', async (e) => {
+  const f = e.target, fn = forms[f.dataset.form]; if (!fn) return;
+  e.preventDefault();
+  const err = f.querySelector('.err') || $('.err'), btn = f.querySelector('.btn:not(.ghost)');
+  if (err) err.textContent = ''; if (btn) btn.disabled = true;
+  try { await fn(Object.fromEntries(new FormData(f)), f); } catch (x) { if (err) err.textContent = x.message; }
+  if (btn) btn.disabled = false;
+});
+document.addEventListener('input', (e) => { if (e.target.id === 'pt') $('#cnt').textContent = 280 - e.target.value.length; });
+document.addEventListener('click', async (e) => {
+  const t = e.target.closest('[data-auth],[data-tab],[data-like],[data-follow],[data-switch],[data-act],[data-close]');
+  if (!t) { const m = $('#menu'); if (m && !m.hidden && !e.target.closest('.acc-wrap')) m.hidden = true; return; }
+  const d = t.dataset;
+  try {
+    if (d.auth) authScreen(d.auth);
+    else if (d.close !== undefined) dlg.close();
+    else if (d.tab) { homeTab = d.tab; home(); }
+    else if (d.like) {
+      const r = await api(`/api/posts/${d.like}/like`, 'POST');
+      t.classList.toggle('on', r.liked); t.setAttribute('aria-pressed', r.liked); t.querySelector('span').textContent = r.likes || '';
+    } else if (d.follow) {
+      const r = await api('/api/follow/' + d.follow, 'POST');
+      t.textContent = r.following ? 'Seguindo' : 'Seguir'; t.classList.toggle('on', r.following);
+      $('#fc').textContent = +$('#fc').textContent + (r.following ? 1 : -1); suggestions();
+    } else if (d.switch) { $('#menu').hidden = true; await refreshMe(await api('/api/accounts/switch', 'POST', { id: +d.switch })); }
+    else if (d.act === 'menu') { const m = $('#menu'); m.hidden = !m.hidden; t.setAttribute('aria-expanded', !m.hidden); }
+    else if (d.act === 'newacc') { $('#menu').hidden = true; accForm(); }
+    else if (d.act === 'edit') editForm();
+    else if (d.act === 'logout') { await api('/api/auth/logout', 'POST'); me = null; location.hash = ''; authScreen(); }
+  } catch (x) { alert(x.message); }
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { const m = $('#menu'); if (m) m.hidden = true; } });
+window.addEventListener('hashchange', route);
+(async () => { try { me = await api('/api/me'); shell(); route(); } catch { authScreen(); } })();
