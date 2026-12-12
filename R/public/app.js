@@ -37,17 +37,17 @@ const cur = () => me.accounts.find((a) => a.id === me.active);
 function authScreen(mode = 'login') {
   const reg = mode === 'register';
   $('#app').innerHTML = `<div class="auth"><div class="card">
-    <div class="logo">R</div><p class="sub">Veja o que está acontecendo agora.</p>
+    <div class="logo">R</div><p class="sub">${reg ? "Um único login para gerenciar até 5 perfis." : "Entre com seu e-mail e senha."}</p>
     <div class="tabs" role="tablist">
       <button role="tab" aria-selected="${!reg}" data-auth="login">Entrar</button>
-      <button role="tab" aria-selected="${reg}" data-auth="register">Criar conta</button></div>
+      <button role="tab" aria-selected="${reg}" data-auth="register">Criar login</button></div>
     <form data-form="${mode}" novalidate>
-      ${reg ? `<label class="field"><span>Nome</span><input name="name" maxlength="40" autocomplete="name" required></label>
-      <label class="field"><span>@usuário</span><input name="handle" maxlength="15" autocapitalize="none" autocomplete="username" required></label>` : ''}
-      <label class="field"><span>E-mail</span><input name="email" type="email" autocomplete="email" required></label>
+      ${reg ? `<label class="field"><span>Nome do primeiro perfil</span><input name="name" maxlength="40" autocomplete="name" required></label>
+      <label class="field"><span>@ do primeiro perfil</span><input name="handle" maxlength="15" autocapitalize="none" autocomplete="username" required></label>` : ''}
+      <label class="field"><span>E-mail (Gmail ou outro)</span><input name="email" type="email" autocomplete="email" placeholder="voce@gmail.com" required></label>
       <label class="field"><span>Senha ${reg ? '(mín. 8 caracteres)' : ''}</span><input name="password" type="password" autocomplete="${reg ? 'new-password' : 'current-password'}" required></label>
       <div class="err" role="alert"></div>
-      <button class="btn">${reg ? 'Criar conta' : 'Entrar'}</button>
+      <button class="btn">${reg ? 'Criar login' : 'Entrar'}</button>
     </form></div></div>`;
 }
 
