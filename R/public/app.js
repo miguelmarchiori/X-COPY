@@ -89,9 +89,9 @@ function renderMentionMenu(items) {
     return;
   }
   menu.innerHTML = items.map((account, index) => `
-    <button type="button" role="option" id="mention-option-\${index}" class="mention-option" data-mention-pick="\${index}" aria-selected="\${index === 0}">
-      \${av(account, 'sm')}
-      <span class="mention-option-copy"><b>\${esc(account.name)}</b><span class="mu">@\${esc(account.handle)}</span></span>
+    <button type="button" role="option" id="mention-option-${index}" class="mention-option" data-mention-pick="${index}" aria-selected="${index === 0}">
+      ${av(account, 'sm')}
+      <span class="mention-option-copy"><b>${esc(account.name)}</b><span class="mu">@${esc(account.handle)}</span></span>
     </button>`).join('');
   menu.hidden = false;
   mentionUI.field?.setAttribute('aria-expanded', 'true');
