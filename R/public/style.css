@@ -140,3 +140,26 @@ dialog .acts{display:flex;gap:8px;justify-content:flex-end}
 .comment-form .acts{margin-top:10px}
 
 .repost-label{display:flex;align-items:center;gap:7px;color:var(--mu);font-size:12px;font-weight:600;margin:0 0 6px 2px}.repost-label .ic{width:15px;height:15px}
+
+
+/* timeline navigation and post detail */
+.post-clickable{cursor:pointer;transition:background .16s}
+.post-clickable:hover{background:#FFFFFF08}
+.post-clickable:focus-visible{outline:2px solid #71717A;outline-offset:-3px}
+.detail-post{padding:20px 16px 14px;cursor:default;min-height:0}
+.detail-post:hover{background:transparent}
+.detail-body{font-size:21px;line-height:1.45;margin:14px 0 18px;white-space:pre-wrap}
+.detail-time{display:block;color:var(--mu);font-size:14px;padding:0 0 14px;border-bottom:1px solid var(--line)}
+.detail-stats{display:flex;gap:18px;flex-wrap:wrap;padding:14px 0;border-bottom:1px solid var(--line);font-size:14px;color:var(--mu)}
+.detail-stats b{color:var(--tx);font-weight:700}
+.detail-actions{max-width:none;margin:2px 0 0;justify-content:space-around;border-bottom:1px solid var(--line);padding:4px 0}
+.detail-actions .act{flex:1;justify-content:center;margin:0;min-height:46px}
+.detail-reply{display:flex;gap:12px;padding:16px;border-bottom:8px solid var(--line)}
+.detail-reply-main{min-width:0;flex:1}
+.detail-reply textarea{width:100%;min-height:76px;padding:9px 0;resize:vertical;border:0;outline:0;background:transparent;color:var(--tx);font-size:19px}
+.detail-reply textarea::placeholder{color:#71717A}
+.detail-reply-bottom{display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid var(--line);padding-top:10px;font-size:13px}
+.detail-comments .comment-thread{display:flex;gap:12px;padding:16px;border-bottom:1px solid var(--line);transition:background .15s}
+.detail-comments .comment-thread:hover{background:#FFFFFF06}
+.detail-comments .comment-thread .tx{margin-top:5px;white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:640px){.detail-body{font-size:20px}.detail-reply{padding:14px 12px}.detail-comments .comment-thread{padding:14px 12px}}
