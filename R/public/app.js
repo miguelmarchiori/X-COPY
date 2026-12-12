@@ -15,7 +15,7 @@ const I = {
 const ic = (n, c = '') => `<svg class="ic ${c}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[n]}</svg>`;
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const av = (a, c = '') => `<span class="av ${c}" style="background:${esc(a.color)}" aria-hidden="true">${a.avatar_url ? `<img src="${esc(a.avatar_url)}" alt="">` : esc(a.name[0].toUpperCase())}</span>`;
-const when = (s) => new Date(s.replace(' ', 'T') + 'Z');
+const when = (s) => { const d = new Date(s); return Number.isNaN(d.getTime()) ? new Date(String(s).replace(' ', 'T') + 'Z') : d; };
 const ago = (s) => {
   const m = Math.max(0, (Date.now() - when(s)) / 60000);
   if (m < 1) return 'agora';
@@ -35,6 +35,7 @@ const cur = () => me.accounts.find((a) => a.id === me.active);
 
 // ---------- autenticação ----------
 function authScreen(mode = 'login') {
+  viewVersion++; clearInterval(timer);
   const reg = mode === 'register';
   $('#app').innerHTML = `<div class="auth"><div class="card">
     <div class="logo">R</div><p class="sub">${reg ? "Um único login para gerenciar até 5 perfis." : "Entre com seu e-mail e senha."}</p>
@@ -202,7 +203,7 @@ const accForm = () => openDlg(`<h2>Adicionar outra conta</h2><form data-form="ne
   <label class="field"><span>Nome</span><input name="name" maxlength="40" required></label>
   <label class="field"><span>@usuário</span><input name="handle" maxlength="15" autocapitalize="none" required></label>
   <div class="err" role="alert"></div><div class="acts"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn">Criar</button></div></form>`);
-const editForm = async () => { const {account:a} = await api('/api/profile/' + cur().handle); openDlg(`<h2>Editar perfil</h2><form data-form="edit" novalidate>
+const editForm = async () => { const version = viewVersion, handle = cur().handle; const {account:a} = await api('/api/profile/' + handle); if (version !== viewVersion) return; openDlg(`<h2>Editar perfil</h2><form data-form="edit" novalidate>
   <label class="field"><span>Nome</span><input name="name" maxlength="40" value="${esc(cur().name)}" required></label>
   <label class="field"><span>Bio</span><textarea name="bio" maxlength="160" rows="3" style="resize:none">${esc(a.bio)}</textarea></label>
   <div class="media-edit"><label class="btn ghost" for="avatar-file">Trocar foto</label><input id="avatar-file" class="file-input" type="file" accept="image/jpeg,image/png,image/webp,image/gif" data-media="avatar"><label class="btn ghost" for="banner-file">Trocar banner</label><input id="banner-file" class="file-input" type="file" accept="image/jpeg,image/png,image/webp,image/gif" data-media="banner"></div>
@@ -213,11 +214,11 @@ const refreshMe = async (j) => { me = j || await api('/api/me'); shell(); route(
 const forms = {
   login: async (d) => refreshMe((await api('/api/auth/login', 'POST', d), null)),
   register: async (d) => refreshMe((await api('/api/auth/register', 'POST', d), null)),
-  post: async (d, f) => { const p = await api('/api/posts', 'POST', d); f.reset(); const counter = $('#cnt'), list = $('#list'); if (counter) counter.textContent = 280; if (list?.isConnected) { list.insertAdjacentHTML('afterbegin', postH(p)); list.querySelector('.empty')?.remove(); } },
+  post: async (d, f) => { const p = await api('/api/posts', 'POST', d); if (!f.isConnected) return; f.reset(); const counter = $('#cnt'), list = $('#list'); if (counter) counter.textContent = 280; if (list?.isConnected) { list.insertAdjacentHTML('afterbegin', postH(p)); list.querySelector('.empty')?.remove(); } },
   newacc: async (d) => { dlg.close(); location.hash = '#/home'; await refreshMe(await api('/api/accounts', 'POST', d)); },
   edit: async (d) => { await api('/api/accounts/me', 'PATCH', d); dlg.close(); await refreshMe(); },
   dmgo: async (d) => { const h = d.handle.trim().replace(/^@/, '').toLowerCase(); await api('/api/dm/' + encodeURIComponent(h)); location.hash = '#/messages/' + h; },
-  send: async (d, f) => { await api('/api/dm/' + f.dataset.h, 'POST', d); f.reset(); const m = $('#msgs'); if (m) m.dataset.n = -1; clearInterval(timer); await chat(f.dataset.h); },
+  send: async (d, f) => { await api('/api/dm/' + f.dataset.h, 'POST', d); if (!f.isConnected) return; f.reset(); const m = $('#msgs'); if (m) m.dataset.n = -1; clearInterval(timer); await chat(f.dataset.h, viewVersion); },
 };
 document.addEventListener('submit', async (e) => {
   const f = e.target, fn = forms[f.dataset.form]; if (!fn) return;
@@ -328,11 +329,10 @@ document.addEventListener('click', async (e) => {
     else if (d.tab) { homeTab = d.tab; route(); }
     else if (d.like) {
       const r = await api(`/api/posts/${d.like}/like`, 'POST');
-      t.classList.toggle('on', r.liked); t.setAttribute('aria-pressed', r.liked); t.querySelector('span').textContent = r.likes || '';
+      if (t.isConnected) { t.classList.toggle('on', r.liked); t.setAttribute('aria-pressed', r.liked); const count = t.querySelector('span'); if (count) count.textContent = r.likes || ''; }
     } else if (d.follow) {
       const r = await api('/api/follow/' + d.follow, 'POST');
-      t.textContent = r.following ? 'Seguindo' : 'Seguir'; t.classList.toggle('on', r.following);
-      const count = $('#fc'); if (count) count.textContent = String(Number(count.textContent) + (r.following ? 1 : -1)); suggestions();
+      if (t.isConnected) { t.textContent = r.following ? 'Seguindo' : 'Seguir'; t.classList.toggle('on', r.following); const count = $('#fc'); if (count) count.textContent = String(Number(count.textContent) + (r.following ? 1 : -1)); } suggestions();
     } else if (d.switch) { $('#menu').hidden = true; await refreshMe(await api('/api/accounts/switch', 'POST', { id: +d.switch })); }
     else if (d.act === 'menu') { const m = $('#menu'); m.hidden = !m.hidden; t.setAttribute('aria-expanded', !m.hidden); }
     else if (d.act === 'newacc') { $('#menu').hidden = true; accForm(); }
@@ -340,6 +340,7 @@ document.addEventListener('click', async (e) => {
     else if (d.act === 'logout') { await api('/api/auth/logout', 'POST'); me = null; location.hash = ''; authScreen(); }
   } catch (x) { alert(x.message); }
 });
+dlg.addEventListener('cancel', () => { if (cropState) { const state = cropState; cropState = null; state.resolve(false); } });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { const m = $('#menu'); if (m) m.hidden = true; } });
 window.addEventListener('hashchange', route);
 (async () => { try { me = await api('/api/me'); shell(); route(); } catch { authScreen(); } })();
