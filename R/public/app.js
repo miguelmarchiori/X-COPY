@@ -185,8 +185,18 @@ async function applyPostImage(file, form = $('.composer')) {
   }
 }
 async function fileFromClipboardDataUrl(value) {
-  if (!/^data:image\\/(?:png|jpeg|webp);base64,/.test(value || '')) return null;
-  const blob = await (await fetch(value)).blob();
+  let blob = null;
+  if (/^data:image\\/(?:png|jpeg|webp);base64,/.test(value || '')) {
+    blob = await (await fetch(value)).blob();
+  } else {
+    let url;
+    try { url = new URL(value, location.origin); } catch { return null; }
+    if (url.origin !== location.origin || !/^\\/api\\/posts\\/\\d+\\/image$/.test(url.pathname)) return null;
+    const response = await fetch(url.href);
+    if (!response.ok) return null;
+    blob = await response.blob();
+  }
+  if (!blob?.type?.startsWith('image/')) return null;
   return new File([blob], 'imagem-colada.' + (blob.type.split('/')[1] || 'png'), { type: blob.type });
 }
 async function copyImageToClipboard(dataUrl) {
@@ -258,7 +268,7 @@ async function home(_arg, version = viewVersion) {
       <label class="sr" style="position:absolute;left:-9999px" for="pt">O que está acontecendo?</label>
       <textarea id="pt" name="body" maxlength="280" placeholder="O que está acontecendo?"></textarea>
       <div id="post-image-preview" class="post-image-preview" hidden>
-        <img id="post-image-preview-img" alt="Prévia da imagem que será publicada">
+        <img id="post-image-preview-img" tabindex="0" alt="Prévia da imagem que será publicada">
         <button type="button" class="post-image-remove" data-remove-post-image aria-label="Remover imagem">Remover</button>
       </div>
       <div class="err" role="alert"></div>
@@ -539,12 +549,13 @@ document.addEventListener('paste', async (e) => {
   const items = Array.from(e.clipboardData?.items || []);
   const imageItem = items.find(item => item.kind === 'file' && /^image\\/(png|jpeg|webp)$/.test(item.type));
   let file = imageItem?.getAsFile() || null;
+  const text = e.clipboardData?.getData('text/plain') || '';
+  if (!file && !/^data:image\\/(?:png|jpeg|webp);base64,/.test(text) && !/^https?:\\/\\//.test(text)) return;
+  e.preventDefault();
   if (!file) {
-    const text = e.clipboardData?.getData('text/plain') || '';
     try { file = await fileFromClipboardDataUrl(text); } catch {}
   }
   if (!file) return;
-  e.preventDefault();
   try { await applyPostImage(file, form); }
   catch (error) { alert(error.message); }
 });
