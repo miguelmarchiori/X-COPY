@@ -183,7 +183,7 @@ app.get('/api/profile/:handle/:kind',auth,async(req,res)=>{
           EXISTS(SELECT 1 FROM follows mine WHERE mine.follower_id=$2 AND mine.followed_id=a.id) AS is_following,
           (a.id=$2) AS is_me
         FROM follows f JOIN accounts a ON a.id=f.followed_id
-        WHERE f.follower_id=$1 ORDER BY a.id DESC LIMIT $3`,[target.id,req.me.id,limit]),
+        WHERE f.follower_id=$1 ORDER BY a.id DESC LIMIT $3 OFFSET $4`,[target.id,req.me.id,limit,offset]),
     q(kind==='followers'?'SELECT COUNT(*)::int AS count FROM follows WHERE followed_id=$1':'SELECT COUNT(*)::int AS count FROM follows WHERE follower_id=$1',[target.id])
   ]);
   res.set('Cache-Control','private, no-store');
