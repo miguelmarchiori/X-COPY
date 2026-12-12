@@ -429,7 +429,10 @@ function renderProfile(data, version) {
     '</div></div><h2>' + esc(a.name) + '</h2><div class="mu">@' + esc(a.handle) + '</div>' +
     (a.bio ? '<p class="profile-bio">' + esc(a.bio) + '</p>' : '') +
     '<p class="mu profile-joined">Entrou em ' + when(a.created_at).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' }) + '</p>' +
-    '<div class="stats"><span><b>' + a.following + '</b> seguindo</span><span><b id="fc">' + a.followers + '</b> seguidores</span></div></div>' +
+    '<div class="stats profile-stats">' +
+      '<button type="button" class="profile-stat" data-follow-list="following" data-follow-owner="' + esc(a.handle) + '" data-follow-name="' + esc(a.name) + '"><b>' + a.following + '</b> seguindo</button>' +
+      '<button type="button" class="profile-stat" data-follow-list="followers" data-follow-owner="' + esc(a.handle) + '" data-follow-name="' + esc(a.name) + '"><b id="fc">' + a.followers + '</b> seguidores</button>' +
+    '</div></div>' +
     postsH(posts, 'Ainda sem posts.');
 }
 async function profile(handle = cur().handle, version = viewVersion) {
@@ -444,6 +447,53 @@ async function profile(handle = cur().handle, version = viewVersion) {
   view.innerHTML = head('Perfil', '#/home') + '<div class="profile-loading"><span class="profile-banner-skeleton"></span><span class="profile-avatar-skeleton"></span><span class="sk-line sk-name"></span><span class="sk-line sk-body"></span><span class="sk-line sk-short"></span></div><div class="profile-post-skeleton">' + feedSkeleton() + '</div>';
   const data = await getProfile(key);
   renderProfile(data, version);
+}
+function followListRow(p) {
+  return `<div class="follow-list-row">
+    <a class="follow-list-user" href="#/u/${encodeURIComponent(p.handle)}" data-follow-profile>
+      ${av(p)}
+      <span class="follow-list-user-copy"><strong>${esc(p.name)}</strong><span class="mu">@${esc(p.handle)}</span></span>
+    </a>
+    ${p.is_me ? '' : `<button type="button" class="btn follow-list-action ${p.is_following ? 'on' : ''}" data-follow="${esc(p.handle)}">${p.is_following ? 'Seguindo' : 'Seguir'}</button>`}
+  </div>`;
+}
+async function loadFollowList(owner, kind, name) {
+  const content=$('#follow-list-content');
+  if(!content?.isConnected)return;
+  content.innerHTML=feedSkeleton();
+  try {
+    const result=await api('/api/profile/'+encodeURIComponent(owner)+'/'+kind+'?limit=100');
+    if(!dlg.open||dlg.dataset.followOwner!==owner||dlg.dataset.followKind!==kind)return;
+    content.innerHTML=result.items.length
+      ? result.items.map(followListRow).join('')
+      : '<div class="empty follow-list-empty">'+(kind==='followers'?'Ninguém segue esta conta ainda.':'Esta conta ainda não segue ninguém.')+'</div>';
+    const total=$('#follow-list-total');
+    if(total)total.textContent=result.total+' '+(kind==='followers'?'seguidores':'seguindo');
+  } catch(error) {
+    if(dlg.open&&dlg.dataset.followOwner===owner&&dlg.dataset.followKind===kind)
+      content.innerHTML='<div class="empty">'+esc(error.message)+' <button type="button" class="btn ghost" data-follow-retry> Tentar novamente</button></div>';
+  }
+}
+function openFollowList(owner,kind,name) {
+  dlg.classList.remove('edit-profile-dialog');
+  dlg.classList.add('follow-list-dialog');
+  dlg.dataset.followOwner=owner;
+  dlg.dataset.followKind=kind;
+  openDlg(`<section class="follow-list-modal">
+    <header class="follow-list-header">
+      <button type="button" class="follow-list-close" data-close aria-label="Fechar">×</button>
+      <div><strong>${kind==='followers'?'Seguidores':'Seguindo'}</strong><span class="mu">@${esc(owner)}</span></div>
+    </header>
+    <nav class="follow-list-tabs" aria-label="Listas de conexões">
+      <button type="button" data-follow-tab="followers" class="${kind==='followers'?'active':''}" data-follow-owner="${esc(owner)}" data-follow-name="${esc(name)}">Seguidores</button>
+      <button type="button" data-follow-tab="following" class="${kind==='following'?'active':''}" data-follow-owner="${esc(owner)}" data-follow-name="${esc(name)}">Seguindo</button>
+    </nav>
+    <div id="follow-list-total" class="follow-list-total">Carregando…</div>
+    <div id="follow-list-content" class="follow-list-content">${feedSkeleton()}</div>
+  </section>`);
+  dlg.dataset.followOwner=owner;
+  dlg.dataset.followKind=kind;
+  loadFollowList(owner,kind,name);
 }
 async function refreshNotificationBadge() {
   if (!me) return;
@@ -777,7 +827,7 @@ document.addEventListener('click',async e=>{
 });
 
 document.addEventListener('click', async (e) => {
-  const t = e.target.closest('[data-auth],[data-tab],[data-load-more],[data-reload-feed],[data-like],[data-repost],[data-comment],[data-bookmark],[data-share],[data-focus-reply],[data-scroll-comments],[data-remove-post-image],[data-clear-media],[data-follow],[data-switch],[data-act],[data-close]');
+  const t = e.target.closest('[data-auth],[data-tab],[data-load-more],[data-reload-feed],[data-like],[data-repost],[data-comment],[data-bookmark],[data-share],[data-focus-reply],[data-scroll-comments],[data-remove-post-image],[data-clear-media],[data-follow-list],[data-follow-tab],[data-follow-retry],[data-follow-profile],[data-follow],[data-switch],[data-act],[data-close]');
   if (!t) {
     const card = e.target.closest('.post[data-post-id]');
     if (card && !e.target.closest('a,button,input,textarea,form')) { openPost(card.dataset.postId); return; }
@@ -786,7 +836,14 @@ document.addEventListener('click', async (e) => {
   const d = t.dataset;
   try {
     if (d.auth) authScreen(d.auth);
-    else if (d.close !== undefined) dlg.close();
+    else if (d.close !== undefined) { dlg.classList.remove('follow-list-dialog','edit-profile-dialog'); delete dlg.dataset.followOwner; delete dlg.dataset.followKind; dlg.close(); }
+    else if (d.followProfile !== undefined) { dlg.classList.remove('follow-list-dialog'); dlg.close(); }
+    else if (d.followList) openFollowList(d.followOwner,d.followList,d.followName||d.followOwner);
+    else if (d.followTab) {
+      const owner=d.followOwner||dlg.dataset.followOwner, name=d.followName||owner;
+      openFollowList(owner,d.followTab,name);
+    }
+    else if (d.followRetry !== undefined) loadFollowList(dlg.dataset.followOwner,dlg.dataset.followKind,dlg.dataset.followOwner);
     else if (d.removePostImage !== undefined) { postImageData = null; const input = $('#post-image-file'), preview = $('#post-image-preview'), image = $('#post-image-preview-img'); if (input) input.value = ''; if (image) image.removeAttribute('src'); if (preview) preview.hidden = true; }
     else if (d.loadMore !== undefined) await loadFeedPage(true, viewVersion);
     else if (d.reloadFeed !== undefined) { feedCursor = null; await loadFeedPage(false, viewVersion); }
@@ -828,7 +885,10 @@ document.addEventListener('click', async (e) => {
       const r = await api('/api/follow/' + d.follow, 'POST');
       profileCache.delete(String(d.follow).toLowerCase());
       refreshNotificationBadge();
-      if (t.isConnected) { t.textContent = r.following ? 'Seguindo' : 'Seguir'; t.classList.toggle('on', r.following); const count = $('#fc'); if (count) count.textContent = String(Number(count.textContent) + (r.following ? 1 : -1)); } suggestions();
+      if (t.isConnected) { t.textContent = r.following ? 'Seguindo' : 'Seguir'; t.classList.toggle('on', r.following); }
+      const currentProfile=(location.hash.slice(2).split('/')[0]==='u' ? decodeURIComponent(location.hash.slice(4)).toLowerCase() : '');
+      if(currentProfile===String(d.follow).toLowerCase()){const count=$('#fc');if(count)count.textContent=String(Math.max(0,Number(count.textContent)+(r.following?1:-1)));const cached=profileCache.get(currentProfile);if(cached){cached.data.account.followers=Math.max(0,Number(cached.data.account.followers)+(r.following?1:-1));cached.at=Date.now();}}
+      suggestions();
     } else if (d.switch) { $('#menu').hidden = true; await refreshMe(await api('/api/accounts/switch', 'POST', { id: +d.switch })); }
     else if (d.act === 'compose') {
       if ((location.hash.slice(2).split('/')[0] || 'home') !== 'home') {
@@ -845,7 +905,7 @@ document.addEventListener('click', async (e) => {
     else if (d.act === 'logout') { await api('/api/auth/logout', 'POST'); me = null; location.hash = ''; authScreen(); }
   } catch (x) { alert(x.message); }
 });
-dlg.addEventListener('close', () => { dlg.classList.remove('edit-profile-dialog'); });
+dlg.addEventListener('close', () => { dlg.classList.remove('edit-profile-dialog','follow-list-dialog'); delete dlg.dataset.followOwner; delete dlg.dataset.followKind; });
 dlg.addEventListener('cancel', () => {
   if (cropState) {
     const state=cropState;cropState=null;state.resolve(false);
