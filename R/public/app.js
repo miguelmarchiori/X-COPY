@@ -291,21 +291,49 @@ async function search(_arg, version = viewVersion) {
   };
 }
 
-async function profile(handle = cur().handle, version = viewVersion) {
-  const { account: a, posts } = await api('/api/profile/' + encodeURIComponent(handle));
-  const view = $('#view'); if (version !== viewVersion || !view?.isConnected) return;
-  view.innerHTML = `${head(esc(a.name), '#/home')}
-    <div class="banner" style="--c:${esc(a.color)};${a.banner_url ? `background-image:url('${esc(a.banner_url)}')` : ''}"></div>
-    <div class="pinfo"><div class="head">${av(a, 'lg')}<div style="display:flex;gap:8px">
-      ${a.is_me ? '<button class="btn ghost" data-act="edit">Editar perfil</button>' : `<a class="btn ghost" href="#/messages/${esc(a.handle)}" aria-label="Enviar mensagem">${ic('mail')}</a>
-      <button class="btn ${a.is_following ? 'on' : ''}" data-follow="${esc(a.handle)}">${a.is_following ? 'Seguindo' : 'Seguir'}</button>`}</div></div>
-      <h2>${esc(a.name)}</h2><div class="mu">@${esc(a.handle)}</div>
-      ${a.bio ? `<p style="margin-top:8px">${esc(a.bio)}</p>` : ''}
-      <p class="mu" style="margin-top:8px">Entrou em ${when(a.created_at).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })}</p>
-      <div class="stats"><span><b>${a.following}</b> seguindo</span><span><b id="fc">${a.followers}</b> seguidores</span></div></div>
-    ${postsH(posts, 'Ainda sem posts.')}`;
+async function getProfile(handle) {
+  const key = String(handle || '').toLowerCase();
+  if (profileRequests.has(key)) return profileRequests.get(key);
+  const request = api('/api/profile/' + encodeURIComponent(key)).then(data => {
+    profileCache.set(key, { data, at: Date.now() });
+    return data;
+  }).finally(() => profileRequests.delete(key));
+  profileRequests.set(key, request);
+  return request;
 }
-
+function prefetchProfile(handle) {
+  const key = String(handle || '').toLowerCase(), cached = profileCache.get(key);
+  if (cached && Date.now() - cached.at < 60000) return;
+  getProfile(key).catch(() => {});
+}
+function renderProfile(data, version) {
+  const a = data.account, posts = data.posts, view = $('#view');
+  if (version !== viewVersion || !view || !view.isConnected) return;
+  view.innerHTML = head(esc(a.name), '#/home') +
+    '<div class="banner" style="--c:' + esc(a.color) + ';' + (a.banner_url ? "background-image:url('" + esc(a.banner_url) + "')" : '') + '"></div>' +
+    '<div class="pinfo"><div class="head">' + av(a, 'lg') + '<div class="profile-actions">' +
+    (a.is_me ? '<button class="btn ghost" data-act="edit">Editar perfil</button>' :
+      '<a class="btn ghost" href="#/messages/' + esc(a.handle) + '" aria-label="Enviar mensagem">' + ic('mail') + '</a>' +
+      '<button class="btn ' + (a.is_following ? 'on' : '') + '" data-follow="' + esc(a.handle) + '">' + (a.is_following ? 'Seguindo' : 'Seguir') + '</button>') +
+    '</div></div><h2>' + esc(a.name) + '</h2><div class="mu">@' + esc(a.handle) + '</div>' +
+    (a.bio ? '<p class="profile-bio">' + esc(a.bio) + '</p>' : '') +
+    '<p class="mu profile-joined">Entrou em ' + when(a.created_at).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' }) + '</p>' +
+    '<div class="stats"><span><b>' + a.following + '</b> seguindo</span><span><b id="fc">' + a.followers + '</b> seguidores</span></div></div>' +
+    postsH(posts, 'Ainda sem posts.');
+}
+async function profile(handle = cur().handle, version = viewVersion) {
+  const key = String(handle || cur().handle).toLowerCase(), view = $('#view');
+  if (!view || version !== viewVersion) return;
+  const cached = profileCache.get(key);
+  if (cached) {
+    renderProfile(cached.data, version);
+    if (Date.now() - cached.at > 12000) getProfile(key).then(data => renderProfile(data, version)).catch(() => {});
+    return;
+  }
+  view.innerHTML = head('Perfil', '#/home') + '<div class="profile-loading"><span class="profile-banner-skeleton"></span><span class="profile-avatar-skeleton"></span><span class="sk-line sk-name"></span><span class="sk-line sk-body"></span><span class="sk-line sk-short"></span></div><div class="profile-post-skeleton">' + feedSkeleton() + '</div>';
+  const data = await getProfile(key);
+  renderProfile(data, version);
+}
 async function messages(handle, version = viewVersion) {
   if (handle) return chat(handle, version);
   const l = await api('/api/dm');
