@@ -524,11 +524,61 @@ const accForm = () => openDlg(`<h2>Adicionar outra conta</h2><form data-form="ne
   <label class="field"><span>Nome</span><input name="name" maxlength="40" required></label>
   <label class="field"><span>@usuário</span><input name="handle" maxlength="15" autocapitalize="none" required></label>
   <div class="err" role="alert"></div><div class="acts"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn">Criar</button></div></form>`);
-const editForm = async () => { const version = viewVersion, handle = cur().handle; const {account:a} = await getProfile(handle); if (version !== viewVersion) return; openDlg(`<h2>Editar perfil</h2><form data-form="edit" novalidate>
-  <label class="field"><span>Nome</span><input name="name" maxlength="40" value="${esc(cur().name)}" required></label>
-  <label class="field"><span>Bio</span><textarea name="bio" maxlength="160" rows="3" style="resize:none">${esc(a.bio)}</textarea></label>
-  <div class="media-edit"><label class="btn ghost" for="avatar-file">Trocar foto</label><input id="avatar-file" class="file-input" type="file" accept="image/jpeg,image/png,image/webp,image/gif" data-media="avatar"><label class="btn ghost" for="banner-file">Trocar banner</label><input id="banner-file" class="file-input" type="file" accept="image/jpeg,image/png,image/webp,image/gif" data-media="banner"></div>
-  <p class="mu media-hint">Imagens JPG, PNG, WebP ou GIF. Até 8 MB antes da otimização.</p><div class="err" role="alert"></div><div class="acts"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn">Salvar</button></div></form>`); };
+let editMediaDraft = {}, editTextDraft = {};
+async function editForm(preserveDraft = false) {
+  const version=viewVersion, handle=cur().handle;
+  if(!preserveDraft){editMediaDraft={};editTextDraft={};}
+  const {account:a}=await getProfile(handle);
+  if(version!==viewVersion)return;
+  const name=editTextDraft.name ?? a.name ?? cur().name;
+  const bio=editTextDraft.bio ?? a.bio ?? '';
+  const avatarUrl=editMediaDraft.avatar || a.avatar_url || '';
+  const bannerUrl=editMediaDraft.banner || a.banner_url || '';
+  const avatarHtml=av({...a,avatar_url:avatarUrl},'lg');
+  dlg.classList.add('edit-profile-dialog');
+  openDlg(`<form class="edit-profile-form" id="edit-profile-form" data-form="edit" novalidate>
+    <header class="edit-profile-header">
+      <button type="button" class="edit-profile-cancel" data-close aria-label="Fechar">×</button>
+      <div class="edit-profile-heading"><strong>Editar perfil</strong><span class="mu">Suas informações públicas</span></div>
+      <button class="edit-profile-save" type="submit">Salvar</button>
+    </header>
+    <div class="edit-profile-content">
+      <section class="edit-profile-media" aria-label="Fotos do perfil">
+        <div class="edit-profile-banner" style="${bannerUrl ? `background-image:url('${esc(bannerUrl)}')` : ''}">
+          <div class="edit-profile-banner-actions">
+            <label class="edit-media-action" for="banner-file" title="Adicionar capa" aria-label="Adicionar capa">＋</label>
+            <input id="banner-file" class="file-input" type="file" accept="image/jpeg,image/png,image/webp,image/gif" data-media="banner">
+            ${bannerUrl ? '<button type="button" class="edit-media-action" data-clear-media="banner" title="Remover capa" aria-label="Remover capa">×</button>' : ''}
+          </div>
+          ${!bannerUrl ? '<span class="edit-banner-placeholder">Adicione uma foto de capa</span>' : ''}
+        </div>
+        <div class="edit-profile-avatar-row">
+          <div class="edit-profile-avatar">
+            ${avatarHtml}
+            <label class="edit-avatar-action" for="avatar-file" title="Alterar foto de perfil" aria-label="Alterar foto de perfil">＋</label>
+            <input id="avatar-file" class="file-input" type="file" accept="image/jpeg,image/png,image/webp,image/gif" data-media="avatar">
+          </div>
+          <span class="edit-media-note">JPG, PNG, WebP ou GIF · até 8 MB</span>
+          ${avatarUrl ? '<button type="button" class="edit-remove-avatar" data-clear-media="avatar">Remover foto</button>' : ''}
+        </div>
+      </section>
+      <div class="edit-profile-fields">
+        <label class="edit-profile-field">
+          <span>Nome</span>
+          <input id="edit-name" name="name" maxlength="40" value="${esc(name)}" placeholder="Seu nome" required>
+          <small class="edit-field-count"><span id="edit-name-count">${String(name).length}</span>/40</small>
+        </label>
+        <label class="edit-profile-field edit-bio-field">
+          <span>Bio</span>
+          <textarea id="edit-bio" name="bio" maxlength="160" rows="4" placeholder="Fale um pouco sobre você">${esc(bio)}</textarea>
+          <small class="edit-field-count"><span id="edit-bio-count">${String(bio).length}</span>/160</small>
+        </label>
+      </div>
+      <p class="edit-profile-hint">Essas informações aparecem publicamente no seu perfil.</p>
+      <div class="err edit-profile-error" role="alert"></div>
+    </div>
+  </form>`);
+}
 
 // ---------- eventos ----------
 const refreshMe = async (j) => { me = j || await api('/api/me'); shell(); route(); };
@@ -537,7 +587,15 @@ const forms = {
   register: async (d) => refreshMe((await api('/api/auth/register', 'POST', d), null)),
   post: async (d, f) => { const p = await api('/api/posts', 'POST', {body:d.body,image:postImageData}); if (!f.isConnected) return; f.reset(); postImageData = null; const preview = $('#post-image-preview'), previewImage = $('#post-image-preview-img'); if (preview) preview.hidden = true; if (previewImage) previewImage.removeAttribute('src'); const counter = $('#cnt'), list = $('#list'); if (counter) counter.textContent = 280; if (list?.isConnected) { list.insertAdjacentHTML('afterbegin', postH(p)); list.querySelector('.empty')?.remove(); } },
   newacc: async (d) => { dlg.close(); location.hash = '#/home'; await refreshMe(await api('/api/accounts', 'POST', d)); },
-  edit: async (d) => { await api('/api/accounts/me', 'PATCH', d); profileCache.delete(cur().handle.toLowerCase()); dlg.close(); await refreshMe(); },
+  edit: async (d) => {
+    await api('/api/accounts/me', 'PATCH', d);
+    if(Object.keys(editMediaDraft).length) await api('/api/accounts/me/media','PATCH',editMediaDraft);
+    editMediaDraft={};editTextDraft={};
+    profileCache.delete(cur().handle.toLowerCase());
+    dlg.classList.remove('edit-profile-dialog');
+    dlg.close();
+    await refreshMe();
+  },
   dmgo: async (d, f) => { const h = d.handle.trim().replace(/^@/, '').toLowerCase(); await api('/api/dm/' + encodeURIComponent(h)); if (f.isConnected) location.hash = '#/messages/' + h; },
   send: async (d, f) => { await api('/api/dm/' + f.dataset.h, 'POST', d); if (!f.isConnected) return; f.reset(); const m = $('#msgs'); if (m) m.dataset.n = -1; clearInterval(timer); await chat(f.dataset.h, viewVersion); },
   comment: async (d, f) => { const id = f.dataset.post; await api(`/api/posts/${id}/comments`, 'POST', d); refreshNotificationBadge(); if (f.isConnected) { const trigger = document.querySelector(`[data-comment="${id}"]`); if (trigger) { const count = trigger.querySelector('span'); if (count) count.textContent = String(Number(count.textContent || 0) + 1); } dlg.close(); await showComments(id); } },
@@ -590,7 +648,13 @@ document.addEventListener('copy', (e) => {
   e.clipboardData?.setData('text/html', '<img src="' + source + '" alt="Imagem copiada do R">');
   copyImageToClipboard(source).catch(() => {});
 });
-document.addEventListener('input', (e) => { if (e.target.id === 'pt') { const counter = $('#cnt'); if (counter) counter.textContent = 280 - e.target.value.length; } });
+document.addEventListener('input', (e) => {
+  if(e.target.form?.id==='edit-profile-form'){
+    if(e.target.name==='name'){editTextDraft.name=e.target.value;const n=$('#edit-name-count');if(n)n.textContent=e.target.value.length;}
+    if(e.target.name==='bio'){editTextDraft.bio=e.target.value;const n=$('#edit-bio-count');if(n)n.textContent=e.target.value.length;}
+  }
+  if (e.target.id === 'pt') { const counter = $('#cnt'); if (counter) counter.textContent = 280 - e.target.value.length; }
+});
 document.addEventListener('change', async (e) => {
   const input = e.target;
   if (input.id === 'post-image-file' && input.files?.[0]) {
@@ -673,26 +737,42 @@ const finishCrop = async () => {
   ctx.drawImage(s.img, sx, sy, sourceW, sourceH, 0, 0, s.outW, s.outH);
   const data = canvas.toDataURL('image/webp', .84);
   if (data.length > 2800000) throw Error('A imagem ficou muito grande. Escolha outra imagem.');
-  await api('/api/accounts/me/media', 'PATCH', { [s.type]: data });
-  if (dlg?.open) dlg.close();
-  cropState = null; s.resolve(true);
-  me = await api('/api/me'); shell(); await profile(cur().handle, viewVersion);
+  editMediaDraft[s.type]=data;
+  cropState = null;
+  s.resolve(true);
+  await editForm(true);
 };
 document.addEventListener('change',async e=>{
   const input=e.target.closest('[data-media]');if(!input||!input.files?.[0])return;
   const file=input.files[0],type=input.dataset.media;
+  if(input.form?.id==='edit-profile-form'){
+    editTextDraft={name:$('#edit-name')?.value??'',bio:$('#edit-bio')?.value??''};
+  }
   if(file.size>8*1024*1024){alert('A imagem deve ter no máximo 8 MB.');input.value='';return}
   if(!/^image\/(jpeg|png|webp|gif)$/.test(file.type)){alert('Formato de imagem não suportado.');input.value='';return}
   try{
     if(file.type==='image/gif'){
       const reader=new FileReader();const data=await new Promise((ok,no)=>{reader.onload=()=>ok(reader.result);reader.onerror=()=>no(Error('Não foi possível ler a imagem.'));reader.readAsDataURL(file)});
       if(data.length>2800000)throw Error('GIF muito grande. Escolha um arquivo menor.');
-      await api('/api/accounts/me/media','PATCH',{[type]:data});if(dlg?.open)dlg.close();me=await api('/api/me');shell();await profile(cur().handle);
+      editMediaDraft[type]=data;
+      await editForm(true);
     }else await openCropper(file,type);
   }catch(err){alert(err.message)}finally{input.value=''}
 });
 document.addEventListener('click',async e=>{
-  if(e.target.closest('[data-crop-cancel]')){const state=cropState;cropState=null;if(dlg?.open)dlg.close();state?.resolve(false)}
+  const clear=e.target.closest('[data-clear-media]');
+  if(clear){
+    const type=clear.dataset.clearMedia;
+    editMediaDraft[type]=null;
+    await editForm(true);
+    return;
+  }
+  if(e.target.closest('[data-crop-cancel]')){
+    const state=cropState;cropState=null;
+    if(dlg?.open)dlg.close();
+    state?.resolve(false);
+    await editForm(true);
+  }
   if(e.target.closest('[data-crop-save]')){const b=e.target.closest('[data-crop-save]');b.disabled=true;try{await finishCrop()}catch(err){alert(err.message);b.disabled=false}}
 });
 
@@ -765,7 +845,15 @@ document.addEventListener('click', async (e) => {
     else if (d.act === 'logout') { await api('/api/auth/logout', 'POST'); me = null; location.hash = ''; authScreen(); }
   } catch (x) { alert(x.message); }
 });
-dlg.addEventListener('cancel', () => { if (cropState) { const state = cropState; cropState = null; state.resolve(false); } });
+dlg.addEventListener('close', () => { dlg.classList.remove('edit-profile-dialog'); });
+dlg.addEventListener('cancel', () => {
+  if (cropState) {
+    const state=cropState;cropState=null;state.resolve(false);
+    setTimeout(()=>editForm(true).catch(()=>{}),0);
+  } else {
+    editMediaDraft={};editTextDraft={};
+  }
+});
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { const m = $('#menu'); if (m) m.hidden = true; }
   if (e.key === 'Enter' && e.target.matches('.post[data-post-id]')) openPost(e.target.dataset.postId);
