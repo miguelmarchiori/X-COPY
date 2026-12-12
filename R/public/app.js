@@ -32,8 +32,9 @@ async function api(url, method = 'GET', body) {
   return j;
 }
 
-let me = null, homeTab = 'all', timer = null, viewVersion = 0, suggestionVersion = 0;
+let me = null, homeTab = 'all', timer = null, viewVersion = 0, suggestionVersion = 0, postBack = '#/home';
 const cur = () => me.accounts.find((a) => a.id === me.active);
+const openPost = (id) => { postBack = location.hash || '#/home'; location.hash = '#/post/' + id; };
 
 // ---------- autenticação ----------
 function authScreen(mode = 'login') {
@@ -140,7 +141,7 @@ async function postDetail(id, version = viewVersion) {
   const view = $('#view');
   if (version !== viewVersion || !view?.isConnected) return;
   const stamp = when(p.created_at).toLocaleString('pt-BR', { dateStyle: 'long', timeStyle: 'short' });
-  view.innerHTML = `${head('Post', '#/home')}
+  view.innerHTML = `${head('Post', postBack)}
     <article class="post detail-post">
       ${av(p)}
       <div class="pb">
@@ -394,7 +395,7 @@ document.addEventListener('click', async (e) => {
   const t = e.target.closest('[data-auth],[data-tab],[data-like],[data-repost],[data-comment],[data-follow],[data-switch],[data-act],[data-close]');
   if (!t) {
     const card = e.target.closest('.post[data-post-id]');
-    if (card && !e.target.closest('a,button,input,textarea,form')) { location.hash = '#/post/' + card.dataset.postId; return; }
+    if (card && !e.target.closest('a,button,input,textarea,form')) { openPost(card.dataset.postId); return; }
     const m = $('#menu'); if (m && !m.hidden && !e.target.closest('.acc-wrap')) m.hidden = true; return;
   }
   const d = t.dataset;
@@ -404,11 +405,11 @@ document.addEventListener('click', async (e) => {
     else if (d.tab) { homeTab = d.tab; route(); }
     else if (d.like) {
       const r = await api(`/api/posts/${d.like}/like`, 'POST');
-      if (t.isConnected) { t.classList.toggle('on', r.liked); t.setAttribute('aria-pressed', r.liked); const count = t.querySelector('span'); if (count) count.textContent = r.likes || ''; }
+      if (t.isConnected) { t.classList.toggle('on', r.liked); t.setAttribute('aria-pressed', r.liked); const count = t.querySelector('span'); if (count) count.textContent = r.likes || ''; const stat = $('.detail-stats span:nth-child(2) b'); if (stat) stat.textContent = r.likes; }
     } else if (d.repost) {
       const r = await api(`/api/posts/${d.repost}/repost`, 'POST');
-      if (t.isConnected) { t.classList.toggle('on', r.reposted); t.setAttribute('aria-pressed', r.reposted); const count = t.querySelector('span'); if (count) count.textContent = r.reposts || ''; }
-    } else if (d.comment) { location.hash = '#/post/' + d.comment; }
+      if (t.isConnected) { t.classList.toggle('on', r.reposted); t.setAttribute('aria-pressed', r.reposted); const count = t.querySelector('span'); if (count) count.textContent = r.reposts || ''; const stat = $('.detail-stats span:nth-child(1) b'); if (stat) stat.textContent = r.reposts; }
+    } else if (d.comment) { openPost(d.comment); }
     else if (d.follow) {
       const r = await api('/api/follow/' + d.follow, 'POST');
       if (t.isConnected) { t.textContent = r.following ? 'Seguindo' : 'Seguir'; t.classList.toggle('on', r.following); const count = $('#fc'); if (count) count.textContent = String(Number(count.textContent) + (r.following ? 1 : -1)); } suggestions();
@@ -422,7 +423,7 @@ document.addEventListener('click', async (e) => {
 dlg.addEventListener('cancel', () => { if (cropState) { const state = cropState; cropState = null; state.resolve(false); } });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { const m = $('#menu'); if (m) m.hidden = true; }
-  if (e.key === 'Enter' && e.target.matches('.post[data-post-id]')) location.hash = '#/post/' + e.target.dataset.postId;
+  if (e.key === 'Enter' && e.target.matches('.post[data-post-id]')) openPost(e.target.dataset.postId);
 });
 window.addEventListener('hashchange', route);
 (async () => { try { me = await api('/api/me'); shell(); route(); } catch { authScreen(); } })();
