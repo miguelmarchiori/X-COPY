@@ -169,26 +169,24 @@ app.get('/api/profile/:handle/:kind',auth,async(req,res)=>{
   const kind=req.params.kind;
   if(kind!=='followers'&&kind!=='following')return fail(res,404,'Lista não encontrada');
   const limit=Math.min(100,Math.max(1,Number(req.query.limit)||100));
-  const direction=kind==='followers'?'followers':'following';
-  const rows=kind==='followers'
-    ? await q(`WITH target AS (SELECT id FROM accounts WHERE handle=$1)
-      SELECT a.id,a.handle,a.name,a.color,a.avatar_url,
-        EXISTS(SELECT 1 FROM follows mine WHERE mine.follower_id=$2 AND mine.followed_id=a.id) AS is_following,
-        (a.id=$2) AS is_me
-      FROM follows f JOIN target t ON f.followed_id=t.id
-      JOIN accounts a ON a.id=f.follower_id
-      ORDER BY a.id DESC LIMIT $3`,[handle,req.me.id,limit])
-    : await q(`WITH target AS (SELECT id FROM accounts WHERE handle=$1)
-      SELECT a.id,a.handle,a.name,a.color,a.avatar_url,
-        EXISTS(SELECT 1 FROM follows mine WHERE mine.follower_id=$2 AND mine.followed_id=a.id) AS is_following,
-        (a.id=$2) AS is_me
-      FROM follows f JOIN target t ON f.follower_id=t.id
-      JOIN accounts a ON a.id=f.followed_id
-      ORDER BY a.id DESC LIMIT $3`,[handle,req.me.id,limit]);
-  const exists=(await q('SELECT 1 FROM accounts WHERE handle=$1',[handle])).rowCount;
-  if(!exists)return fail(res,404,'Perfil não encontrado');
+  const target=(await q('SELECT id FROM accounts WHERE handle=$1',[handle])).rows[0];
+  if(!target)return fail(res,404,'Perfil não encontrado');
+  const [rows,total]=await Promise.all([
+    kind==='followers'
+      ? q(`SELECT a.id,a.handle,a.name,a.color,a.avatar_url,
+          EXISTS(SELECT 1 FROM follows mine WHERE mine.follower_id=$2 AND mine.followed_id=a.id) AS is_following,
+          (a.id=$2) AS is_me
+        FROM follows f JOIN accounts a ON a.id=f.follower_id
+        WHERE f.followed_id=$1 ORDER BY a.id DESC LIMIT $3`,[target.id,req.me.id,limit])
+      : q(`SELECT a.id,a.handle,a.name,a.color,a.avatar_url,
+          EXISTS(SELECT 1 FROM follows mine WHERE mine.follower_id=$2 AND mine.followed_id=a.id) AS is_following,
+          (a.id=$2) AS is_me
+        FROM follows f JOIN accounts a ON a.id=f.followed_id
+        WHERE f.follower_id=$1 ORDER BY a.id DESC LIMIT $3`,[target.id,req.me.id,limit]),
+    q(kind==='followers'?'SELECT COUNT(*)::int AS count FROM follows WHERE followed_id=$1':'SELECT COUNT(*)::int AS count FROM follows WHERE follower_id=$1',[target.id])
+  ]);
   res.set('Cache-Control','private, no-store');
-  res.json({items:rows.rows,kind:direction});
+  res.json({items:rows.rows,total:total.rows[0].count,kind});
 });
 app.post('/api/follow/:handle',auth,async(req,res)=>{const a=(await q('SELECT id FROM accounts WHERE handle=$1',[req.params.handle.toLowerCase()])).rows[0];if(!a||String(a.id)===String(req.me.id))return fail(res,400,'Não é possível seguir esta conta');const d=await q('DELETE FROM follows WHERE follower_id=$1 AND followed_id=$2',[req.me.id,a.id]);if(!d.rowCount){await q('INSERT INTO follows(follower_id,followed_id) VALUES($1,$2) ON CONFLICT DO NOTHING',[req.me.id,a.id]);await notify(a.id,req.me.id,'follow')}res.json({following:!d.rowCount})});
 app.get('/api/dm',auth,async(req,res)=>{const id=req.me.id;res.json((await q('SELECT a.handle,a.name,a.color,a.avatar_url,m.body,m.created_at FROM messages m JOIN accounts a ON a.id=CASE WHEN m.from_id=$1 THEN m.to_id ELSE m.from_id END WHERE m.id IN (SELECT MAX(id) FROM messages WHERE from_id=$1 OR to_id=$1 GROUP BY CASE WHEN from_id=$1 THEN to_id ELSE from_id END) ORDER BY m.id DESC',[id])).rows)});
