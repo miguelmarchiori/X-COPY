@@ -116,7 +116,7 @@ async function home() {
       <div class="bar"><span class="mu" id="cnt">280</span><button class="btn">Postar</button></div></div></form>
     <div id="list" aria-live="polite"></div>`;
   const l = await api('/api/posts?tab=' + homeTab);
-  $('#list').innerHTML = postsH(l, homeTab === 'following' ? 'Siga contas para ver os posts delas aqui.' : 'Nenhum post ainda. Seja o primeiro!');
+  const list = $('#list'); if (list) list.innerHTML = postsH(l, homeTab === 'following' ? 'Siga contas para ver os posts delas aqui.' : 'Nenhum post ainda. Seja o primeiro!');
 }
 
 async function search() {
@@ -136,7 +136,8 @@ async function search() {
 
 async function profile(handle = cur().handle) {
   const { account: a, posts } = await api('/api/profile/' + encodeURIComponent(handle));
-  $('#view').innerHTML = `${head(esc(a.name), '#/home')}
+  const view = $('#view'); if (!view) return;
+  view.innerHTML = `${head(esc(a.name), '#/home')}
     <div class="banner" style="--c:${esc(a.color)};${a.banner_url ? `background-image:url('${esc(a.banner_url)}')` : ''}"></div>
     <div class="pinfo"><div class="head">${av(a, 'lg')}<div style="display:flex;gap:8px">
       ${a.is_me ? '<button class="btn ghost" data-act="edit">Editar perfil</button>' : `<a class="btn ghost" href="#/messages/${esc(a.handle)}" aria-label="Enviar mensagem">${ic('mail')}</a>
@@ -151,7 +152,8 @@ async function profile(handle = cur().handle) {
 async function messages(handle) {
   if (handle) return chat(handle);
   const l = await api('/api/dm');
-  $('#view').innerHTML = `${head('Mensagens')}
+  const view = $('#view'); if (!view) return;
+  view.innerHTML = `${head('Mensagens')}
     <form class="search" data-form="dmgo" style="display:flex;gap:8px"><label style="position:absolute;left:-9999px" for="dh">@usuário</label>
       <input class="input" id="dh" name="handle" placeholder="Nova conversa: @usuário" autocapitalize="none"><button class="btn">Abrir</button></form>
     <div class="err" role="alert" style="padding:0 16px"></div>
@@ -160,9 +162,10 @@ async function messages(handle) {
 async function chat(handle) {
   const draw = async (first) => {
     const { with: o, messages: ms } = await api('/api/dm/' + encodeURIComponent(handle));
+    const view = $('#view'); if (!view) return;
     const box = $('#msgs'); if (!first && box && box.dataset.n == ms.length) return;
     const keep = $('#mt')?.value || '';
-    $('#view').innerHTML = `${head(`${esc(o.name)} <span class="mu" style="font-size:15px;font-weight:400">@${esc(o.handle)}</span>`, '#/messages')}
+    view.innerHTML = `${head(`${esc(o.name)} <span class="mu" style="font-size:15px;font-weight:400">@${esc(o.handle)}</span>`, '#/messages')}
       <div class="chat"><div class="msgs" id="msgs" data-n="${ms.length}" aria-live="polite">
       ${ms.length ? ms.map((m) => `<div class="bub ${m.mine ? 'me' : ''}">${esc(m.body)}<small>${ago(m.created_at)}</small></div>`).join('') : '<div class="empty">Diga olá 👋</div>'}</div>
       <form class="send" data-form="send" data-h="${esc(o.handle)}"><label style="position:absolute;left:-9999px" for="mt">Mensagem</label>
