@@ -456,7 +456,7 @@ async function postDetail(id, version = viewVersion) {
       ${av(cur())}
       <div class="detail-reply-main">
         <label class="sr" style="position:absolute;left:-9999px" for="detail-reply">Responder ao post</label>
-        <div class="mention-wrap"><textarea id="detail-reply" name="body" maxlength="280" placeholder="Postar sua resposta" aria-autocomplete="list" required></textarea><div class="mention-menu" role="listbox" aria-label="Contas para mencionar" hidden></div></div>
+        <div class="mention-wrap"><textarea id="detail-reply" name="body" maxlength="280" placeholder="Postar sua resposta" aria-autocomplete="list" required></textarea><div class="mention-menu" id="mention-suggestions-detail" role="listbox" aria-label="Contas para mencionar" hidden></div></div>
         <div class="detail-reply-bottom">
           <span class="mu">Respondendo a @${esc(p.handle)}</span>
           <button class="btn">Responder</button>
@@ -677,7 +677,7 @@ async function showComments(id) {
     <div class="comment-context">${esc(title)}</div>
     <div class="comment-list">${comments.length ? comments.map(c => `<div class="comment-item">${av(c,'sm')}<div class="pb"><div class="ph"><b>${esc(c.name)}</b><span class="mu">@${esc(c.handle)} · ${ago(c.created_at)}</span></div><p class="tx">${mentionText(c.body)}</p></div></div>`).join('') : '<p class="mu comment-empty">Seja o primeiro a comentar.</p>'}</div>
     <form data-form="comment" data-post="${id}" class="comment-form">
-      <div class="mention-wrap"><textarea name="body" maxlength="280" placeholder="Escreva uma resposta..." aria-autocomplete="list" required></textarea><div class="mention-menu" role="listbox" aria-label="Contas para mencionar" hidden></div></div>
+      <div class="mention-wrap"><textarea name="body" maxlength="280" placeholder="Escreva uma resposta..." aria-autocomplete="list" required></textarea><div class="mention-menu" id="mention-suggestions-comment" role="listbox" aria-label="Contas para mencionar" hidden></div></div>
       <div class="acts"><button type="button" class="btn ghost" data-close>Fechar</button><button class="btn">Responder</button></div>
       <div class="err" role="alert"></div>
     </form>`);
