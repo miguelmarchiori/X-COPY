@@ -413,7 +413,7 @@ const accForm = () => openDlg(`<h2>Adicionar outra conta</h2><form data-form="ne
   <label class="field"><span>Nome</span><input name="name" maxlength="40" required></label>
   <label class="field"><span>@usuário</span><input name="handle" maxlength="15" autocapitalize="none" required></label>
   <div class="err" role="alert"></div><div class="acts"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn">Criar</button></div></form>`);
-const editForm = async () => { const version = viewVersion, handle = cur().handle; const {account:a} = await api('/api/profile/' + handle); if (version !== viewVersion) return; openDlg(`<h2>Editar perfil</h2><form data-form="edit" novalidate>
+const editForm = async () => { const version = viewVersion, handle = cur().handle; const {account:a} = await getProfile(handle); if (version !== viewVersion) return; openDlg(`<h2>Editar perfil</h2><form data-form="edit" novalidate>
   <label class="field"><span>Nome</span><input name="name" maxlength="40" value="${esc(cur().name)}" required></label>
   <label class="field"><span>Bio</span><textarea name="bio" maxlength="160" rows="3" style="resize:none">${esc(a.bio)}</textarea></label>
   <div class="media-edit"><label class="btn ghost" for="avatar-file">Trocar foto</label><input id="avatar-file" class="file-input" type="file" accept="image/jpeg,image/png,image/webp,image/gif" data-media="avatar"><label class="btn ghost" for="banner-file">Trocar banner</label><input id="banner-file" class="file-input" type="file" accept="image/jpeg,image/png,image/webp,image/gif" data-media="banner"></div>
@@ -426,11 +426,11 @@ const forms = {
   register: async (d) => refreshMe((await api('/api/auth/register', 'POST', d), null)),
   post: async (d, f) => { const p = await api('/api/posts', 'POST', d); if (!f.isConnected) return; f.reset(); const counter = $('#cnt'), list = $('#list'); if (counter) counter.textContent = 280; if (list?.isConnected) { list.insertAdjacentHTML('afterbegin', postH(p)); list.querySelector('.empty')?.remove(); } },
   newacc: async (d) => { dlg.close(); location.hash = '#/home'; await refreshMe(await api('/api/accounts', 'POST', d)); },
-  edit: async (d) => { await api('/api/accounts/me', 'PATCH', d); dlg.close(); await refreshMe(); },
+  edit: async (d) => { await api('/api/accounts/me', 'PATCH', d); profileCache.delete(cur().handle.toLowerCase()); dlg.close(); await refreshMe(); },
   dmgo: async (d, f) => { const h = d.handle.trim().replace(/^@/, '').toLowerCase(); await api('/api/dm/' + encodeURIComponent(h)); if (f.isConnected) location.hash = '#/messages/' + h; },
   send: async (d, f) => { await api('/api/dm/' + f.dataset.h, 'POST', d); if (!f.isConnected) return; f.reset(); const m = $('#msgs'); if (m) m.dataset.n = -1; clearInterval(timer); await chat(f.dataset.h, viewVersion); },
   comment: async (d, f) => { const id = f.dataset.post; await api(`/api/posts/${id}/comments`, 'POST', d); if (f.isConnected) { const trigger = document.querySelector(`[data-comment="${id}"]`); if (trigger) { const count = trigger.querySelector('span'); if (count) count.textContent = String(Number(count.textContent || 0) + 1); } dlg.close(); await showComments(id); } },
-  'detail-comment': async (d, f) => { const id = f.dataset.post; await api(`/api/posts/${id}/comments`, 'POST', d); if (f.isConnected) await postDetail(id, viewVersion); },
+  'detail-comment': async (d, f) => { const id = f.dataset.post; await api(`/api/posts/${id}/comments`, 'POST', d); refreshNotificationBadge(); if (f.isConnected) await postDetail(id, viewVersion); },
 };
 document.addEventListener('submit', async (e) => {
   const f = e.target, fn = forms[f.dataset.form]; if (!fn) return;
@@ -440,6 +440,8 @@ document.addEventListener('submit', async (e) => {
   try { await fn(Object.fromEntries(new FormData(f)), f); } catch (x) { if (err) err.textContent = x.message; }
   if (btn) btn.disabled = false;
 });
+document.addEventListener('pointerover', (e) => { const link = e.target.closest('a[href^="#/u/"]'); if (link) prefetchProfile(decodeURIComponent(link.getAttribute('href').slice(4))); });
+document.addEventListener('focusin', (e) => { const link = e.target.closest('a[href^="#/u/"]'); if (link) prefetchProfile(decodeURIComponent(link.getAttribute('href').slice(4))); });
 document.addEventListener('input', (e) => { if (e.target.id === 'pt') { const counter = $('#cnt'); if (counter) counter.textContent = 280 - e.target.value.length; } });
 document.addEventListener('change', async (e) => { if (!e.target.matches('[data-detail-sort]')) return; detailSort = e.target.value; const id = location.hash.split('/')[2]; try { await postDetail(id, viewVersion); } catch (error) { alert(error.message); } });
 let cropState = null;
@@ -548,9 +550,11 @@ document.addEventListener('click', async (e) => {
     else if (d.tab) { homeTab = d.tab; route(); }
     else if (d.like) {
       const r = await api(`/api/posts/${d.like}/like`, 'POST');
+      refreshNotificationBadge();
       if (t.isConnected) { t.classList.toggle('on', r.liked); t.setAttribute('aria-pressed', r.liked); const count = t.querySelector('span'); if (count) count.textContent = r.likes || ''; const stat = $('.detail-stats span:nth-child(2) b'); if (stat) stat.textContent = r.likes; }
     } else if (d.repost) {
       const r = await api(`/api/posts/${d.repost}/repost`, 'POST');
+      refreshNotificationBadge();
       if (t.isConnected) { t.classList.toggle('on', r.reposted); t.setAttribute('aria-pressed', r.reposted); const count = t.querySelector('span'); if (count) count.textContent = r.reposts || ''; const stat = $('.detail-stats span:nth-child(1) b'); if (stat) stat.textContent = r.reposts; }
     } else if (d.comment) { openPost(d.comment); }
     else if (d.scrollComments !== undefined) { $('#post-replies')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
@@ -579,6 +583,8 @@ document.addEventListener('click', async (e) => {
       }
     } else if (d.follow) {
       const r = await api('/api/follow/' + d.follow, 'POST');
+      profileCache.delete(String(d.follow).toLowerCase());
+      refreshNotificationBadge();
       if (t.isConnected) { t.textContent = r.following ? 'Seguindo' : 'Seguir'; t.classList.toggle('on', r.following); const count = $('#fc'); if (count) count.textContent = String(Number(count.textContent) + (r.following ? 1 : -1)); } suggestions();
     } else if (d.switch) { $('#menu').hidden = true; await refreshMe(await api('/api/accounts/switch', 'POST', { id: +d.switch })); }
     else if (d.act === 'menu') { const m = $('#menu'); m.hidden = !m.hidden; t.setAttribute('aria-expanded', !m.hidden); }
@@ -592,5 +598,6 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { const m = $('#menu'); if (m) m.hidden = true; }
   if (e.key === 'Enter' && e.target.matches('.post[data-post-id]')) openPost(e.target.dataset.postId);
 });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && me) refreshNotificationBadge(); });
 window.addEventListener('hashchange', route);
 (async () => { try { me = await api('/api/me'); shell(); route(); } catch { authScreen(); } })();
