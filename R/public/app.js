@@ -14,7 +14,7 @@ const I = {
 };
 const ic = (n, c = '') => `<svg class="ic ${c}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[n]}</svg>`;
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const av = (a, c = '') => `<span class="av ${c}" style="background:${esc(a.color)}" aria-hidden="true">${esc(a.name[0].toUpperCase())}</span>`;
+const av = (a, c = '') => `<span class="av ${c}" style="background:${esc(a.color)}" aria-hidden="true">${a.avatar_url ? `<img src="${esc(a.avatar_url)}" alt="">` : esc(a.name[0].toUpperCase())}</span>`;
 const when = (s) => new Date(s.replace(' ', 'T') + 'Z');
 const ago = (s) => {
   const m = Math.max(0, (Date.now() - when(s)) / 60000);
@@ -135,7 +135,7 @@ async function search() {
 async function profile(handle = cur().handle) {
   const { account: a, posts } = await api('/api/profile/' + encodeURIComponent(handle));
   $('#view').innerHTML = `${head(esc(a.name), '#/home')}
-    <div class="banner" style="--c:${esc(a.color)}"></div>
+    <div class="banner" style="--c:${esc(a.color)};${a.banner_url ? `background-image:url('${esc(a.banner_url)}')` : ''}"></div>
     <div class="pinfo"><div class="head">${av(a, 'lg')}<div style="display:flex;gap:8px">
       ${a.is_me ? '<button class="btn ghost" data-act="edit">Editar perfil</button>' : `<a class="btn ghost" href="#/messages/${esc(a.handle)}" aria-label="Enviar mensagem">${ic('mail')}</a>
       <button class="btn ${a.is_following ? 'on' : ''}" data-follow="${esc(a.handle)}">${a.is_following ? 'Seguindo' : 'Seguir'}</button>`}</div></div>
@@ -179,10 +179,11 @@ const accForm = () => openDlg(`<h2>Adicionar outra conta</h2><form data-form="ne
   <label class="field"><span>Nome</span><input name="name" maxlength="40" required></label>
   <label class="field"><span>@usuário</span><input name="handle" maxlength="15" autocapitalize="none" required></label>
   <div class="err" role="alert"></div><div class="acts"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn">Criar</button></div></form>`);
-const editForm = async () => { const bio = (await api('/api/profile/' + cur().handle)).account.bio; openDlg(`<h2>Editar perfil</h2><form data-form="edit" novalidate>
+const editForm = async () => { const {account:a} = await api('/api/profile/' + cur().handle); openDlg(`<h2>Editar perfil</h2><form data-form="edit" novalidate>
   <label class="field"><span>Nome</span><input name="name" maxlength="40" value="${esc(cur().name)}" required></label>
-  <label class="field"><span>Bio</span><textarea name="bio" maxlength="160" rows="3" style="resize:none">${esc(bio)}</textarea></label>
-  <div class="err" role="alert"></div><div class="acts"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn">Salvar</button></div></form>`); };
+  <label class="field"><span>Bio</span><textarea name="bio" maxlength="160" rows="3" style="resize:none">${esc(a.bio)}</textarea></label>
+  <div class="media-edit"><label class="btn ghost" for="avatar-file">Trocar foto</label><input id="avatar-file" class="file-input" type="file" accept="image/jpeg,image/png,image/webp,image/gif" data-media="avatar"><label class="btn ghost" for="banner-file">Trocar banner</label><input id="banner-file" class="file-input" type="file" accept="image/jpeg,image/png,image/webp,image/gif" data-media="banner"></div>
+  <p class="mu media-hint">Imagens JPG, PNG, WebP ou GIF. Até 8 MB antes da otimização.</p><div class="err" role="alert"></div><div class="acts"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn">Salvar</button></div></form>`); };
 
 // ---------- eventos ----------
 const refreshMe = async (j) => { me = j || await api('/api/me'); shell(); route(); };
@@ -204,6 +205,19 @@ document.addEventListener('submit', async (e) => {
   if (btn) btn.disabled = false;
 });
 document.addEventListener('input', (e) => { if (e.target.id === 'pt') $('#cnt').textContent = 280 - e.target.value.length; });
+document.addEventListener('change', async (e) => {
+  const input=e.target.closest('[data-media]'); if(!input || !input.files?.[0]) return;
+  const file=input.files[0]; if(file.size>8*1024*1024){alert('A imagem deve ter no máximo 8 MB.');input.value='';return;}
+  if(!/^image\\/(jpeg|png|webp|gif)$/.test(file.type)){alert('Formato de imagem não suportado.');input.value='';return;}
+  try {
+    const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(Error('Não foi possível ler a imagem.'));reader.readAsDataURL(file)});
+    let optimized=data;
+    if(file.type!=='image/gif') optimized=await new Promise((resolve,reject)=>{const img=new Image();img.onload=()=>{const max=input.dataset.media==='avatar'?640:1800,scale=Math.min(1,max/Math.max(img.width,img.height)),canvas=document.createElement('canvas');canvas.width=Math.round(img.width*scale);canvas.height=Math.round(img.height*scale);canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);resolve(canvas.toDataURL('image/webp',.84))};img.onerror=()=>reject(Error('Imagem inválida.'));img.src=data});
+    if(optimized.length>2_800_000) throw Error('A imagem ficou muito grande. Escolha uma imagem menor.');
+    await api('/api/accounts/me/media','PATCH',{[input.dataset.media]:optimized});
+    dlg.close(); await profile(cur().handle); alert(input.dataset.media==='avatar'?'Foto de perfil atualizada.':'Banner atualizado.');
+  } catch(err){alert(err.message)} finally{input.value=''}
+});
 document.addEventListener('click', async (e) => {
   const t = e.target.closest('[data-auth],[data-tab],[data-like],[data-follow],[data-switch],[data-act],[data-close]');
   if (!t) { const m = $('#menu'); if (m && !m.hidden && !e.target.closest('.acc-wrap')) m.hidden = true; return; }
