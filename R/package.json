@@ -5,7 +5,7 @@
   "description": "R — rede social com Express e PostgreSQL",
   "main": "server.js",
   "engines": {
-    "node": "22.x"
+    "node": "26.x"
   },
   "scripts": {
     "start": "node server.js",
