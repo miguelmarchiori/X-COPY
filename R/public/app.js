@@ -334,6 +334,35 @@ async function profile(handle = cur().handle, version = viewVersion) {
   const data = await getProfile(key);
   renderProfile(data, version);
 }
+async function refreshNotificationBadge() {
+  if (!me) return;
+  try {
+    const result = await api('/api/notifications/unread');
+    const badge = $('#notification-badge');
+    if (!badge || !badge.isConnected) return;
+    badge.textContent = result.count > 99 ? '99+' : String(result.count);
+    badge.hidden = !result.count;
+  } catch {}
+}
+async function notificationsPage(_arg, version = viewVersion) {
+  const view = $('#view');
+  if (!view || version !== viewVersion) return;
+  view.innerHTML = head('Notificações') + '<div class="notification-loading">' + feedSkeleton() + '</div>';
+  const data = await api('/api/notifications?limit=50');
+  if (version !== viewVersion || !view.isConnected) return;
+  const labels = { like: 'curtiu sua publicação', repost: 'repostou sua publicação', comment: 'respondeu à sua publicação', follow: 'começou a seguir você' };
+  const items = data.items || [];
+  const html = items.map(n => {
+    const target = n.type === 'follow' ? '#/u/' + encodeURIComponent(n.handle) : '#/post/' + n.post_id;
+    const extra = n.type === 'comment' && n.comment_body ? '<p class="notification-excerpt">' + esc(n.comment_body) + '</p>' : '';
+    return '<a class="notification-item ' + (n.read_at ? '' : 'unread') + '" href="' + target + '">' +
+      av(n, 'sm') + '<div class="notification-copy"><p><b>' + esc(n.name) + '</b> <span class="mu">@' + esc(n.handle) + '</span> ' + labels[n.type] + '.</p>' +
+      extra + '<time class="mu">' + ago(n.created_at) + '</time></div><span class="notification-dot"></span></a>';
+  }).join('');
+  view.innerHTML = head('Notificações') + (items.length ? '<div class="notification-list">' + html + '</div>' : '<div class="empty notification-empty">Você ainda não tem notificações.</div>');
+  await api('/api/notifications/read', 'POST').catch(() => {});
+  refreshNotificationBadge();
+}
 async function messages(handle, version = viewVersion) {
   if (handle) return chat(handle, version);
   const l = await api('/api/dm');
