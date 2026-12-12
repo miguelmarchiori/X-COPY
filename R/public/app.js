@@ -186,12 +186,12 @@ async function applyPostImage(file, form = $('.composer')) {
 }
 async function fileFromClipboardDataUrl(value) {
   let blob = null;
-  if (/^data:image\\/(?:png|jpeg|webp);base64,/.test(value || '')) {
+  if (/^data:image\/(?:png|jpeg|webp);base64,/.test(value || '')) {
     blob = await (await fetch(value)).blob();
   } else {
     let url;
     try { url = new URL(value, location.origin); } catch { return null; }
-    if (url.origin !== location.origin || !/^\\/api\\/posts\\/\\d+\\/image$/.test(url.pathname)) return null;
+    if (url.origin !== location.origin || !/^\/api\/posts\/\\d+\/image$/.test(url.pathname)) return null;
     const response = await fetch(url.href);
     if (!response.ok) return null;
     blob = await response.blob();
@@ -547,14 +547,14 @@ document.addEventListener('paste', async (e) => {
   const form = e.target.closest('.composer');
   if (!form) return;
   const items = Array.from(e.clipboardData?.items || []);
-  const imageItem = items.find(item => item.kind === 'file' && /^image\\/(png|jpeg|webp)$/.test(item.type));
+  const imageItem = items.find(item => item.kind === 'file' && /^image\/(png|jpeg|webp)$/.test(item.type));
   let file = imageItem?.getAsFile() || null;
   const text = e.clipboardData?.getData('text/plain') || '';
-  const dataUrl = /^data:image\\/(?:png|jpeg|webp);base64,/.test(text);
+  const dataUrl = /^data:image\/(?:png|jpeg|webp);base64,/.test(text);
   let samePostImage = false;
   try {
     const url = new URL(text, location.origin);
-    samePostImage = url.origin === location.origin && /^\\/api\\/posts\\/\\d+\\/image$/.test(url.pathname);
+    samePostImage = url.origin === location.origin && /^\/api\/posts\/\\d+\/image$/.test(url.pathname);
   } catch {}
   if (!file && !dataUrl && !samePostImage) return;
   e.preventDefault();
