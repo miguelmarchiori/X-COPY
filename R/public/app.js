@@ -239,7 +239,7 @@ const forms = {
   edit: async (d) => { await api('/api/accounts/me', 'PATCH', d); dlg.close(); await refreshMe(); },
   dmgo: async (d, f) => { const h = d.handle.trim().replace(/^@/, '').toLowerCase(); await api('/api/dm/' + encodeURIComponent(h)); if (f.isConnected) location.hash = '#/messages/' + h; },
   send: async (d, f) => { await api('/api/dm/' + f.dataset.h, 'POST', d); if (!f.isConnected) return; f.reset(); const m = $('#msgs'); if (m) m.dataset.n = -1; clearInterval(timer); await chat(f.dataset.h, viewVersion); },
-  comment: async (d, f) => { const id = f.dataset.post; await api(`/api/posts/${id}/comments`, 'POST', d); if (f.isConnected) await showComments(id); },
+  comment: async (d, f) => { const id = f.dataset.post; await api(`/api/posts/${id}/comments`, 'POST', d); if (f.isConnected) { const trigger = document.querySelector(`[data-comment="${id}"]`); if (trigger) { const count = trigger.querySelector('span'); if (count) count.textContent = String(Number(count.textContent || 0) + 1); } dlg.close(); await showComments(id); } },
 };
 document.addEventListener('submit', async (e) => {
   const f = e.target, fn = forms[f.dataset.form]; if (!fn) return;
