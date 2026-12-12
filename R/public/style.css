@@ -138,3 +138,5 @@ dialog .acts{display:flex;gap:8px;justify-content:flex-end}
 .comment-form textarea{width:100%;min-height:82px;resize:vertical;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px;outline:0}
 .comment-form textarea:focus{border-color:#fff}
 .comment-form .acts{margin-top:10px}
+
+.repost-label{display:flex;align-items:center;gap:7px;color:var(--mu);font-size:12px;font-weight:600;margin:0 0 6px 2px}.repost-label .ic{width:15px;height:15px}
