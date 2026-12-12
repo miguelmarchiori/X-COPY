@@ -13,6 +13,8 @@ const I = {
   out: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
   back: '<path d="m15 18-6-6 6-6"/>',
   chev: '<path d="m6 9 6 6 6-6"/>',
+  bookmark: '<path d="M6 4h12v17l-6-4-6 4z"/>',
+  share: '<path d="M12 16V3m-5 5 5-5 5 5"/><path d="M5 12v8h14v-8"/>',
 };
 const ic = (n, c = '') => `<svg class="ic ${c}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[n]}</svg>`;
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -32,7 +34,7 @@ async function api(url, method = 'GET', body) {
   return j;
 }
 
-let me = null, homeTab = 'all', timer = null, viewVersion = 0, suggestionVersion = 0, postBack = '#/home';
+let me = null, homeTab = 'all', timer = null, viewVersion = 0, suggestionVersion = 0, postBack = '#/home', detailSort = 'relevant';
 const cur = () => me.accounts.find((a) => a.id === me.active);
 const openPost = (id) => { postBack = location.hash || '#/home'; location.hash = '#/post/' + id; };
 
@@ -136,51 +138,72 @@ async function postDetail(id, version = viewVersion) {
   if (!/^\d+$/.test(String(id || ''))) throw Error('Post não encontrado.');
   const [p, comments] = await Promise.all([
     api('/api/posts/' + encodeURIComponent(id)),
-    api('/api/posts/' + encodeURIComponent(id) + '/comments')
+    api('/api/posts/' + encodeURIComponent(id) + '/comments?sort=' + encodeURIComponent(detailSort))
   ]);
   const view = $('#view');
   if (version !== viewVersion || !view?.isConnected) return;
-  const stamp = when(p.created_at).toLocaleString('pt-BR', { dateStyle: 'long', timeStyle: 'short' });
-  view.innerHTML = `${head('Post', postBack)}
-    <article class="post detail-post">
-      ${av(p)}
-      <div class="pb">
-        <div class="ph"><a class="nm" href="#/u/${esc(p.handle)}">${esc(p.name)}</a><span class="mu">@${esc(p.handle)}</span></div>
-        <p class="tx detail-body">${esc(p.body)}</p>
-        <time class="detail-time">${esc(stamp)}</time>
-        <div class="detail-stats">
-          <span><b>${p.reposts || 0}</b> reposts</span>
-          <span><b>${p.likes || 0}</b> curtidas</span>
-          <span><b>${p.comments || 0}</b> respostas</span>
-        </div>
-        <div class="post-actions detail-actions">
-          <button class="act ${p.reposted ? 'on' : ''}" data-repost="${p.id}" aria-label="Repostar" aria-pressed="${!!p.reposted}">${ic('repost')}<span>${p.reposts || ''}</span></button>
-          <button class="act ${p.liked ? 'on' : ''}" data-like="${p.id}" aria-pressed="${!!p.liked}" aria-label="Curtir">${ic('heart')}<span>${p.likes || ''}</span></button>
+  const date = when(p.created_at);
+  const stamp = date.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) + ' · ' +
+    date.toLocaleDateString('pt-BR', { day: 'numeric', month: 'short', year: 'numeric' });
+  const count = (n) => Number(n || 0) ? new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 }).format(Number(n)) : '';
+  view.innerHTML = `
+    <div class="top detail-top">
+      <h1><a class="back" href="${esc(postBack)}" aria-label="Voltar">${ic('back')}</a><span>Postar</span></h1>
+    </div>
+    <article class="detail-post" aria-label="Publicação">
+      <div class="detail-author">
+        ${av(p)}
+        <div class="detail-author-info">
+          <a class="nm" href="#/u/${esc(p.handle)}">${esc(p.name)}</a>
+          <span class="mu">@${esc(p.handle)}</span>
         </div>
       </div>
+      <p class="tx detail-body">${esc(p.body)}</p>
+      <div class="detail-time"><time>${esc(stamp)}</time></div>
+      <div class="post-actions detail-actions" aria-label="Ações da publicação">
+        <button class="act" data-focus-reply="${p.id}" aria-label="Responder">${ic('comment')}<span>${count(p.comments)}</span></button>
+        <button class="act ${p.reposted ? 'on' : ''}" data-repost="${p.id}" aria-label="Repostar" aria-pressed="${!!p.reposted}">${ic('repost')}<span>${count(p.reposts)}</span></button>
+        <button class="act ${p.liked ? 'on' : ''}" data-like="${p.id}" aria-label="Curtir" aria-pressed="${!!p.liked}">${ic('heart')}<span>${count(p.likes)}</span></button>
+        <button class="act ${p.bookmarked ? 'on' : ''}" data-bookmark="${p.id}" aria-label="Salvar" aria-pressed="${!!p.bookmarked}">${ic('bookmark')}<span>${count(p.bookmarks)}</span></button>
+        <button class="act" data-share="${p.id}" aria-label="Compartilhar">${ic('share')}</button>
+      </div>
     </article>
+    <div class="detail-sortbar">
+      <label class="sr" for="detail-sort">Ordenar respostas</label>
+      <select id="detail-sort" class="detail-sort-select" data-detail-sort>
+        <option value="relevant" ${detailSort === 'relevant' ? 'selected' : ''}>Relevante</option>
+        <option value="recent" ${detailSort === 'recent' ? 'selected' : ''}>Mais recentes</option>
+        <option value="oldest" ${detailSort === 'oldest' ? 'selected' : ''}>Mais antigos</option>
+      </select>
+      <a class="detail-see-comments" href="#post-replies">Ver comentários <span>›</span></a>
+    </div>
     <form class="detail-reply" data-form="detail-comment" data-post="${p.id}">
       ${av(cur())}
       <div class="detail-reply-main">
         <label class="sr" style="position:absolute;left:-9999px" for="detail-reply">Responder ao post</label>
-        <textarea id="detail-reply" name="body" maxlength="280" placeholder="Poste sua resposta" required></textarea>
-        <div class="detail-reply-bottom"><span class="mu">Respondendo a @${esc(p.handle)}</span><button class="btn">Responder</button></div>
+        <textarea id="detail-reply" name="body" maxlength="280" placeholder="Postar sua resposta" required></textarea>
+        <div class="detail-reply-bottom">
+          <span class="mu">Respondendo a @${esc(p.handle)}</span>
+          <button class="btn">Responder</button>
+        </div>
         <div class="err" role="alert"></div>
       </div>
     </form>
-    <section class="detail-comments" aria-label="Respostas">
+    <section class="detail-comments" id="post-replies" aria-label="Comentários">
       ${comments.length ? comments.map(comment => `
         <article class="comment-thread">
           ${av(comment)}
           <div class="pb">
-            <div class="ph"><a class="nm" href="#/u/${esc(comment.handle)}">${esc(comment.name)}</a><span class="mu">@${esc(comment.handle)} · ${ago(comment.created_at)}</span></div>
+            <div class="ph">
+              <a class="nm" href="#/u/${esc(comment.handle)}">${esc(comment.name)}</a>
+              <span class="mu">@${esc(comment.handle)} · ${ago(comment.created_at)}</span>
+            </div>
             <p class="tx">${esc(comment.body)}</p>
           </div>
-        </article>`).join('') : '<div class="empty">Ainda não há respostas. Comece a conversa.</div>'}
+        </article>`).join('') : '<div class="empty">Ainda não há comentários. Comece a conversa.</div>'}
     </section>`;
   if (version === viewVersion) scrollTo(0, 0);
 }
-
 async function search(_arg, version = viewVersion) {
   const view = $('#view'); if (!view || version !== viewVersion) return;
   view.innerHTML = `${head('Buscar')}<div class="search"><label class="sr" style="position:absolute;left:-9999px" for="q">Buscar</label>
@@ -301,6 +324,7 @@ document.addEventListener('submit', async (e) => {
   if (btn) btn.disabled = false;
 });
 document.addEventListener('input', (e) => { if (e.target.id === 'pt') { const counter = $('#cnt'); if (counter) counter.textContent = 280 - e.target.value.length; } });
+document.addEventListener('change', async (e) => { if (!e.target.matches('[data-detail-sort]')) return; detailSort = e.target.value; const id = location.hash.split('/')[2]; try { await postDetail(id, viewVersion); } catch (error) { alert(error.message); } });
 let cropState = null;
 const openCropper = (file, type) => new Promise((resolve,reject) => {
   const reader = new FileReader();
@@ -392,7 +416,7 @@ document.addEventListener('click',async e=>{
 });
 
 document.addEventListener('click', async (e) => {
-  const t = e.target.closest('[data-auth],[data-tab],[data-like],[data-repost],[data-comment],[data-follow],[data-switch],[data-act],[data-close]');
+  const t = e.target.closest('[data-auth],[data-tab],[data-like],[data-repost],[data-comment],[data-bookmark],[data-share],[data-focus-reply],[data-follow],[data-switch],[data-act],[data-close]');
   if (!t) {
     const card = e.target.closest('.post[data-post-id]');
     if (card && !e.target.closest('a,button,input,textarea,form')) { openPost(card.dataset.postId); return; }
@@ -410,7 +434,30 @@ document.addEventListener('click', async (e) => {
       const r = await api(`/api/posts/${d.repost}/repost`, 'POST');
       if (t.isConnected) { t.classList.toggle('on', r.reposted); t.setAttribute('aria-pressed', r.reposted); const count = t.querySelector('span'); if (count) count.textContent = r.reposts || ''; const stat = $('.detail-stats span:nth-child(1) b'); if (stat) stat.textContent = r.reposts; }
     } else if (d.comment) { openPost(d.comment); }
-    else if (d.follow) {
+    else if (d.focusReply) {
+      const field = $('#detail-reply');
+      field?.focus();
+      field?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    } else if (d.bookmark) {
+      const r = await api(`/api/posts/${d.bookmark}/bookmark`, 'POST');
+      if (t.isConnected) {
+        t.classList.toggle('on', r.bookmarked);
+        t.setAttribute('aria-pressed', r.bookmarked);
+        const count = t.querySelector('span');
+        if (count) count.textContent = Number(r.bookmarks) ? new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 }).format(r.bookmarks) : '';
+      }
+    } else if (d.share) {
+      const url = new URL('/#/post/' + d.share, location.origin).href;
+      try {
+        if (navigator.share) await navigator.share({ title: 'Publicação', url });
+        else if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(url);
+          t.title = 'Link copiado';
+        } else window.prompt('Copie o link da publicação:', url);
+      } catch (error) {
+        if (error.name !== 'AbortError') window.prompt('Copie o link da publicação:', url);
+      }
+    } else if (d.follow) {
       const r = await api('/api/follow/' + d.follow, 'POST');
       if (t.isConnected) { t.textContent = r.following ? 'Seguindo' : 'Seguir'; t.classList.toggle('on', r.following); const count = $('#fc'); if (count) count.textContent = String(Number(count.textContent) + (r.following ? 1 : -1)); } suggestions();
     } else if (d.switch) { $('#menu').hidden = true; await refreshMe(await api('/api/accounts/switch', 'POST', { id: +d.switch })); }
