@@ -30,7 +30,7 @@ async function api(url, method = 'GET', body) {
   return j;
 }
 
-let me = null, homeTab = 'all', timer = null;
+let me = null, homeTab = 'all', timer = null, viewVersion = 0, suggestionVersion = 0;
 const cur = () => me.accounts.find((a) => a.id === me.active);
 
 // ---------- autenticação ----------
@@ -80,8 +80,10 @@ function shell() {
   suggestions();
 }
 async function suggestions() {
+  const version = ++suggestionVersion;
   const list = await api('/api/suggestions').catch(() => []);
-  const right = $('#right'); if (!right) return;
+  const right = $('#right');
+  if (version !== suggestionVersion || !right || !right.isConnected) return;
   right.innerHTML = `<div class="box"><h2>Quem seguir</h2>${list.length ? list.map((p) => `<a class="row" style="padding:10px 0;border:0" href="#/u/${esc(p.handle)}">${av(p)}<div class="pb"><b>${esc(p.name)}</b><div class="mu">@${esc(p.handle)}</div></div></a>`).join('') : '<p class="mu">Ninguém por aqui ainda. Crie outra conta para testar!</p>'}</div>`;
 }
 
@@ -89,14 +91,16 @@ async function suggestions() {
 async function route() {
   if (!me) return;
   clearInterval(timer);
+  const version = ++viewVersion;
   const [seg = 'home', arg] = (location.hash.slice(2) || 'home').split('/');
   document.querySelectorAll('.nav a').forEach((l) => {
     const on = l.dataset.n === seg && (seg !== 'u' || arg === cur().handle);
     on ? l.setAttribute('aria-current', 'page') : l.removeAttribute('aria-current');
   });
   const v = { home, search, messages, u: profile }[seg] || home;
-  try { await v(arg); } catch (e) { const view = $('#view'); if (view) view.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
-  scrollTo(0, 0);
+  try { await v(arg, version); }
+  catch (e) { const view = $('#view'); if (version === viewVersion && view?.isConnected) view.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+  if (version === viewVersion) scrollTo(0, 0);
 }
 const head = (title, back) => `<div class="top"><h1>${back ? `<a class="back" href="${back}" aria-label="Voltar">${ic('back')}</a>` : ''}${title}</h1></div>`;
 const postH = (p) => `<article class="post">${av(p)}<div class="pb">
@@ -105,8 +109,9 @@ const postH = (p) => `<article class="post">${av(p)}<div class="pb">
   <button class="act ${p.liked ? 'on' : ''}" data-like="${p.id}" aria-pressed="${!!p.liked}" aria-label="Curtir">${ic('heart')}<span>${p.likes || ''}</span></button></div></article>`;
 const postsH = (l, msg) => l.length ? l.map(postH).join('') : `<div class="empty">${msg}</div>`;
 
-async function home() {
-  $('#view').innerHTML = `<div class="top"><h1>Início</h1><div class="tabs" role="tablist">
+async function home(_arg, version = viewVersion) {
+  const view = $('#view'); if (!view || version !== viewVersion) return;
+  view.innerHTML = `<div class="top"><h1>Início</h1><div class="tabs" role="tablist">
     <button role="tab" data-tab="all" aria-selected="${homeTab === 'all'}">Para você</button>
     <button role="tab" data-tab="following" aria-selected="${homeTab === 'following'}">Seguindo</button></div></div>
     <form class="composer" data-form="post">${av(cur())}<div style="flex:1">
@@ -116,27 +121,39 @@ async function home() {
       <div class="bar"><span class="mu" id="cnt">280</span><button class="btn">Postar</button></div></div></form>
     <div id="list" aria-live="polite"></div>`;
   const l = await api('/api/posts?tab=' + homeTab);
-  const list = $('#list'); if (list) list.innerHTML = postsH(l, homeTab === 'following' ? 'Siga contas para ver os posts delas aqui.' : 'Nenhum post ainda. Seja o primeiro!');
+  const list = $('#list'); if (version === viewVersion && list?.isConnected) list.innerHTML = postsH(l, homeTab === 'following' ? 'Siga contas para ver os posts delas aqui.' : 'Nenhum post ainda. Seja o primeiro!');
 }
 
-async function search() {
-  $('#view').innerHTML = `${head('Buscar')}<div class="search"><label class="sr" style="position:absolute;left:-9999px" for="q">Buscar</label>
+async function search(_arg, version = viewVersion) {
+  const view = $('#view'); if (!view || version !== viewVersion) return;
+  view.innerHTML = `${head('Buscar')}<div class="search"><label class="sr" style="position:absolute;left:-9999px" for="q">Buscar</label>
     <input class="input" id="q" type="search" placeholder="Buscar pessoas e posts" autocomplete="off"></div><div id="res"></div>`;
-  let t; $('#q').focus();
-  $('#q').oninput = (e) => { clearTimeout(t); t = setTimeout(async () => {
-    const v = e.target.value.trim();
-    if (!v) return ($('#res').innerHTML = '');
-    const r = await api('/api/search?q=' + encodeURIComponent(v));
-    const results = $('#res'); if (!results) return;
-    results.innerHTML = (r.accounts.length ? '<h2 style="padding:12px 16px">Pessoas</h2>' + r.accounts.map((p) => `<a class="row" href="#/u/${esc(p.handle)}">${av(p)}<div class="pb"><b>${esc(p.name)}</b> <span class="mu">@${esc(p.handle)}</span><p>${esc(p.bio)}</p></div></a>`).join('') : '')
-      + (r.posts.length ? '<h2 style="padding:12px 16px">Posts</h2>' + r.posts.map(postH).join('') : '')
-      || '<div class="empty">Nada encontrado.</div>';
-  }, 250); };
+  let t, requestVersion = 0;
+  const input = $('#q'); input?.focus();
+  if (!input) return;
+  input.oninput = (e) => {
+    clearTimeout(t);
+    const query = e.target.value.trim(), request = ++requestVersion;
+    t = setTimeout(async () => {
+      const results = $('#res');
+      if (!query) { if (version === viewVersion && results?.isConnected) results.innerHTML = ''; return; }
+      try {
+        const r = await api('/api/search?q=' + encodeURIComponent(query));
+        const target = $('#res');
+        if (version !== viewVersion || request !== requestVersion || !target?.isConnected) return;
+        target.innerHTML = (r.accounts.length ? '<h2 style="padding:12px 16px">Pessoas</h2>' + r.accounts.map((p) => `<a class="row" href="#/u/${esc(p.handle)}">${av(p)}<div class="pb"><b>${esc(p.name)}</b> <span class="mu">@${esc(p.handle)}</span><p>${esc(p.bio)}</p></div></a>`).join('') : '')
+          + (r.posts.length ? '<h2 style="padding:12px 16px">Posts</h2>' + r.posts.map(postH).join('') : '')
+          || '<div class="empty">Nada encontrado.</div>';
+      } catch (error) {
+        const target = $('#res'); if (version === viewVersion && request === requestVersion && target?.isConnected) target.innerHTML = `<div class="empty">${esc(error.message)}</div>`;
+      }
+    }, 250);
+  };
 }
 
-async function profile(handle = cur().handle) {
+async function profile(handle = cur().handle, version = viewVersion) {
   const { account: a, posts } = await api('/api/profile/' + encodeURIComponent(handle));
-  const view = $('#view'); if (!view) return;
+  const view = $('#view'); if (version !== viewVersion || !view?.isConnected) return;
   view.innerHTML = `${head(esc(a.name), '#/home')}
     <div class="banner" style="--c:${esc(a.color)};${a.banner_url ? `background-image:url('${esc(a.banner_url)}')` : ''}"></div>
     <div class="pinfo"><div class="head">${av(a, 'lg')}<div style="display:flex;gap:8px">
@@ -149,20 +166,20 @@ async function profile(handle = cur().handle) {
     ${postsH(posts, 'Ainda sem posts.')}`;
 }
 
-async function messages(handle) {
-  if (handle) return chat(handle);
+async function messages(handle, version = viewVersion) {
+  if (handle) return chat(handle, version);
   const l = await api('/api/dm');
-  const view = $('#view'); if (!view) return;
+  const view = $('#view'); if (version !== viewVersion || !view?.isConnected) return;
   view.innerHTML = `${head('Mensagens')}
     <form class="search" data-form="dmgo" style="display:flex;gap:8px"><label style="position:absolute;left:-9999px" for="dh">@usuário</label>
       <input class="input" id="dh" name="handle" placeholder="Nova conversa: @usuário" autocapitalize="none"><button class="btn">Abrir</button></form>
     <div class="err" role="alert" style="padding:0 16px"></div>
     ${l.length ? l.map((c) => `<a class="row" href="#/messages/${esc(c.handle)}">${av(c)}<div class="pb"><b>${esc(c.name)}</b> <span class="mu">@${esc(c.handle)} · ${ago(c.created_at)}</span><p class="mu" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.body)}</p></div></a>`).join('') : '<div class="empty">Nenhuma conversa ainda. Abra uma pelo @usuário.</div>'}`;
 }
-async function chat(handle) {
+async function chat(handle, version = viewVersion) {
   const draw = async (first) => {
     const { with: o, messages: ms } = await api('/api/dm/' + encodeURIComponent(handle));
-    const view = $('#view'); if (!view) return;
+    const view = $('#view'); if (version !== viewVersion || !view?.isConnected) return;
     const box = $('#msgs'); if (!first && box && box.dataset.n == ms.length) return;
     const keep = $('#mt')?.value || '';
     view.innerHTML = `${head(`${esc(o.name)} <span class="mu" style="font-size:15px;font-weight:400">@${esc(o.handle)}</span>`, '#/messages')}
@@ -171,10 +188,11 @@ async function chat(handle) {
       <form class="send" data-form="send" data-h="${esc(o.handle)}"><label style="position:absolute;left:-9999px" for="mt">Mensagem</label>
         <input class="input" id="mt" name="body" maxlength="1000" autocomplete="off" placeholder="Escreva uma mensagem" value="${esc(keep)}">
         <button class="btn" aria-label="Enviar">${ic('send')}</button></form></div>`;
-    const m = $('#msgs'); m.scrollTop = m.scrollHeight; if (first || keep) $('#mt').focus();
+    const m = $('#msgs'); if (m) m.scrollTop = m.scrollHeight;
+    if ((first || keep) && $('#mt')) $('#mt').focus();
   };
   await draw(true);
-  timer = setInterval(() => draw(false).catch(() => {}), 4000);
+  if (version === viewVersion) timer = setInterval(() => draw(false).catch(() => {}), 5000);
 }
 
 // ---------- diálogos ----------
@@ -195,7 +213,7 @@ const refreshMe = async (j) => { me = j || await api('/api/me'); shell(); route(
 const forms = {
   login: async (d) => refreshMe((await api('/api/auth/login', 'POST', d), null)),
   register: async (d) => refreshMe((await api('/api/auth/register', 'POST', d), null)),
-  post: async (d, f) => { const p = await api('/api/posts', 'POST', d); f.reset(); $('#cnt').textContent = 280; $('#list').insertAdjacentHTML('afterbegin', postH(p)); $('#list .empty')?.remove(); },
+  post: async (d, f) => { const p = await api('/api/posts', 'POST', d); f.reset(); const counter = $('#cnt'), list = $('#list'); if (counter) counter.textContent = 280; if (list?.isConnected) { list.insertAdjacentHTML('afterbegin', postH(p)); list.querySelector('.empty')?.remove(); } },
   newacc: async (d) => { dlg.close(); location.hash = '#/home'; await refreshMe(await api('/api/accounts', 'POST', d)); },
   edit: async (d) => { await api('/api/accounts/me', 'PATCH', d); dlg.close(); await refreshMe(); },
   dmgo: async (d) => { const h = d.handle.trim().replace(/^@/, '').toLowerCase(); await api('/api/dm/' + encodeURIComponent(h)); location.hash = '#/messages/' + h; },
@@ -209,53 +227,78 @@ document.addEventListener('submit', async (e) => {
   try { await fn(Object.fromEntries(new FormData(f)), f); } catch (x) { if (err) err.textContent = x.message; }
   if (btn) btn.disabled = false;
 });
-document.addEventListener('input', (e) => { if (e.target.id === 'pt') $('#cnt').textContent = 280 - e.target.value.length; });
+document.addEventListener('input', (e) => { if (e.target.id === 'pt') const counter = $('#cnt'); if (counter) counter.textContent = 280 - e.target.value.length; });
 let cropState = null;
 const openCropper = (file, type) => new Promise((resolve,reject) => {
-  const reader=new FileReader();
-  reader.onerror=()=>reject(Error('Não foi possível ler a imagem.'));
-  reader.onload=()=>{
-    const img=new Image();
-    img.onerror=()=>reject(Error('Imagem inválida.'));
-    img.onload=()=>{
-      const avatar=type==='avatar', outW=avatar?640:1800, outH=avatar?640:600;
-      const previewW=avatar?320:540, previewH=avatar?320:180;
-      const base=Math.max(previewW/img.width,previewH/img.height);
-      cropState={img,file,type,outW,outH,previewW,previewH,base,zoom:1,x:0,y:0,drag:false,lastX:0,lastY:0,resolve};
-      openDlg(`<h2>Enquadrar ${avatar?'foto de perfil':'banner'}</h2>
-        <p class="mu crop-help">Arraste a imagem para escolher a área visível. Ajuste o zoom até ficar como deseja.</p>
-        <div class="crop-stage ${avatar?'is-avatar':'is-banner'}"><canvas id="crop-preview" width="${previewW}" height="${previewH}"></canvas></div>
-        <label class="field crop-zoom"><span>Zoom</span><input id="crop-zoom" type="range" min="1" max="3" step=".01" value="1"></label>
-        <div class="crop-actions"><button type="button" class="btn ghost" data-crop-cancel>Cancelar</button><button type="button" class="btn" data-crop-save>Usar esta imagem</button></div>`);
-      const canvas=$('#crop-preview'),ctx=canvas.getContext('2d');
-      const draw=()=>{
-        const s=base*cropState.zoom, w=img.width*s,h=img.height*s;
-        const x=(previewW-w)/2+cropState.x,y=(previewH-h)/2+cropState.y;
-        ctx.clearRect(0,0,previewW,previewH);ctx.drawImage(img,x,y,w,h);
-      };
-      cropState.draw=draw;draw();
-      canvas.addEventListener('pointerdown',ev=>{cropState.drag=true;cropState.lastX=ev.clientX;cropState.lastY=ev.clientY;canvas.setPointerCapture(ev.pointerId)});
-      canvas.addEventListener('pointermove',ev=>{if(!cropState?.drag)return;cropState.x+=ev.clientX-cropState.lastX;cropState.y+=ev.clientY-cropState.lastY;cropState.lastX=ev.clientX;cropState.lastY=ev.clientY;draw()});
-      canvas.addEventListener('pointerup',()=>{if(cropState)cropState.drag=false});
-      $('#crop-zoom').addEventListener('input',ev=>{cropState.zoom=Number(ev.target.value);draw()});
+  const reader = new FileReader();
+  reader.onerror = () => reject(Error('Não foi possível ler a imagem.'));
+  reader.onload = () => {
+    const img = new Image();
+    img.onerror = () => reject(Error('Imagem inválida.'));
+    img.onload = () => {
+      try {
+        const avatar = type === 'avatar', outW = avatar ? 640 : 1800, outH = avatar ? 640 : 600;
+        const previewW = avatar ? 320 : 540, previewH = avatar ? 320 : 180;
+        const base = Math.max(previewW / img.width, previewH / img.height);
+        cropState = { img, type, outW, outH, previewW, previewH, base, zoom: 1, x: 0, y: 0, drag: false, lastX: 0, lastY: 0, resolve };
+        openDlg(`<h2>Enquadrar ${avatar ? 'foto de perfil' : 'banner'}</h2>
+          <p class="mu crop-help">Arraste a imagem para escolher a área visível. Ajuste o zoom até ficar como deseja.</p>
+          <div class="crop-stage ${avatar ? 'is-avatar' : 'is-banner'}"><canvas id="crop-preview" width="${previewW}" height="${previewH}"></canvas></div>
+          <label class="field crop-zoom"><span>Zoom</span><input id="crop-zoom" type="range" min="1" max="3" step=".01" value="1"></label>
+          <div class="crop-actions"><button type="button" class="btn ghost" data-crop-cancel>Cancelar</button><button type="button" class="btn" data-crop-save>Usar esta imagem</button></div>`);
+        const canvas = $('#crop-preview'), ctx = canvas?.getContext('2d');
+        if (!canvas || !ctx) throw Error('Não foi possível abrir o editor de imagem.');
+        const draw = () => {
+          if (!cropState) return;
+          const scale = base * cropState.zoom, w = img.width * scale, h = img.height * scale;
+          const x = (previewW - w) / 2 + cropState.x, y = (previewH - h) / 2 + cropState.y;
+          ctx.clearRect(0, 0, previewW, previewH); ctx.drawImage(img, x, y, w, h);
+        };
+        cropState.draw = draw; draw();
+        canvas.addEventListener('pointerdown', ev => {
+          if (!cropState) return;
+          cropState.drag = true; cropState.lastX = ev.clientX; cropState.lastY = ev.clientY;
+          canvas.setPointerCapture(ev.pointerId);
+        });
+        canvas.addEventListener('pointermove', ev => {
+          if (!cropState?.drag) return;
+          const rect = canvas.getBoundingClientRect(), factor = previewW / rect.width;
+          const scale = base * cropState.zoom, w = img.width * scale, h = img.height * scale;
+          cropState.x = Math.max(previewW - w, Math.min(0, cropState.x + (ev.clientX - cropState.lastX) * factor));
+          cropState.y = Math.max(previewH - h, Math.min(0, cropState.y + (ev.clientY - cropState.lastY) * factor));
+          cropState.lastX = ev.clientX; cropState.lastY = ev.clientY; draw();
+        });
+        canvas.addEventListener('pointerup', () => { if (cropState) cropState.drag = false; });
+        canvas.addEventListener('pointercancel', () => { if (cropState) cropState.drag = false; });
+        $('#crop-zoom')?.addEventListener('input', ev => {
+          if (!cropState) return;
+          cropState.zoom = Number(ev.target.value);
+          const scale = base * cropState.zoom, w = img.width * scale, h = img.height * scale;
+          cropState.x = Math.max(previewW - w, Math.min(0, cropState.x));
+          cropState.y = Math.max(previewH - h, Math.min(0, cropState.y)); draw();
+        });
+      } catch (error) { cropState = null; reject(error); }
     };
-    img.src=reader.result;
+    img.src = reader.result;
   };
   reader.readAsDataURL(file);
 });
 const finishCrop = async () => {
-  if(!cropState)return;
-  const s=cropState,scale=Math.max(s.outW/s.img.width,s.outH/s.img.height)*s.zoom;
-  const sourceW=s.outW/scale,sourceH=s.outH/scale;
-  const centerX=s.img.width/2-s.x/(s.base*s.zoom),centerY=s.img.height/2-s.y/(s.base*s.zoom);
-  const sx=Math.max(0,Math.min(s.img.width-sourceW,centerX-sourceW/2));
-  const sy=Math.max(0,Math.min(s.img.height-sourceH,centerY-sourceH/2));
-  const canvas=document.createElement('canvas');canvas.width=s.outW;canvas.height=s.outH;
-  canvas.getContext('2d').drawImage(s.img,sx,sy,sourceW,sourceH,0,0,s.outW,s.outH);
-  const data=canvas.toDataURL('image/webp',.86);
-  if(data.length>2800000)throw Error('A imagem ficou muito grande. Escolha outra imagem.');
-  await api('/api/accounts/me/media','PATCH',{[s.type]:data});
-  if (dlg?.open) dlg.close(); cropState=null; me=await api('/api/me'); shell(); await profile(cur().handle);
+  if (!cropState) return;
+  const s = cropState, scale = Math.max(s.outW / s.img.width, s.outH / s.img.height) * s.zoom;
+  const sourceW = s.outW / scale, sourceH = s.outH / scale;
+  const centerX = s.img.width / 2 - s.x / (s.base * s.zoom), centerY = s.img.height / 2 - s.y / (s.base * s.zoom);
+  const sx = Math.max(0, Math.min(s.img.width - sourceW, centerX - sourceW / 2));
+  const sy = Math.max(0, Math.min(s.img.height - sourceH, centerY - sourceH / 2));
+  const canvas = document.createElement('canvas'); canvas.width = s.outW; canvas.height = s.outH;
+  const ctx = canvas.getContext('2d'); if (!ctx) throw Error('Não foi possível processar a imagem.');
+  ctx.drawImage(s.img, sx, sy, sourceW, sourceH, 0, 0, s.outW, s.outH);
+  const data = canvas.toDataURL('image/webp', .84);
+  if (data.length > 2800000) throw Error('A imagem ficou muito grande. Escolha outra imagem.');
+  await api('/api/accounts/me/media', 'PATCH', { [s.type]: data });
+  if (dlg?.open) dlg.close();
+  cropState = null; s.resolve(true);
+  me = await api('/api/me'); shell(); await profile(cur().handle, viewVersion);
 };
 document.addEventListener('change',async e=>{
   const input=e.target.closest('[data-media]');if(!input||!input.files?.[0])return;
@@ -271,7 +314,7 @@ document.addEventListener('change',async e=>{
   }catch(err){alert(err.message)}finally{input.value=''}
 });
 document.addEventListener('click',async e=>{
-  if(e.target.closest('[data-crop-cancel]')){cropState=null;dlg.close()}
+  if(e.target.closest('[data-crop-cancel]')){const state=cropState;cropState=null;if(dlg?.open)dlg.close();state?.resolve(false)}
   if(e.target.closest('[data-crop-save]')){const b=e.target.closest('[data-crop-save]');b.disabled=true;try{await finishCrop()}catch(err){alert(err.message);b.disabled=false}}
 });
 
@@ -282,14 +325,14 @@ document.addEventListener('click', async (e) => {
   try {
     if (d.auth) authScreen(d.auth);
     else if (d.close !== undefined) dlg.close();
-    else if (d.tab) { homeTab = d.tab; home(); }
+    else if (d.tab) { homeTab = d.tab; route(); }
     else if (d.like) {
       const r = await api(`/api/posts/${d.like}/like`, 'POST');
       t.classList.toggle('on', r.liked); t.setAttribute('aria-pressed', r.liked); t.querySelector('span').textContent = r.likes || '';
     } else if (d.follow) {
       const r = await api('/api/follow/' + d.follow, 'POST');
       t.textContent = r.following ? 'Seguindo' : 'Seguir'; t.classList.toggle('on', r.following);
-      $('#fc').textContent = +$('#fc').textContent + (r.following ? 1 : -1); suggestions();
+      const count = $('#fc'); if (count) count.textContent = String(Number(count.textContent) + (r.following ? 1 : -1)); suggestions();
     } else if (d.switch) { $('#menu').hidden = true; await refreshMe(await api('/api/accounts/switch', 'POST', { id: +d.switch })); }
     else if (d.act === 'menu') { const m = $('#menu'); m.hidden = !m.hidden; t.setAttribute('aria-expanded', !m.hidden); }
     else if (d.act === 'newacc') { $('#menu').hidden = true; accForm(); }
