@@ -205,19 +205,71 @@ document.addEventListener('submit', async (e) => {
   if (btn) btn.disabled = false;
 });
 document.addEventListener('input', (e) => { if (e.target.id === 'pt') $('#cnt').textContent = 280 - e.target.value.length; });
-document.addEventListener('change', async (e) => {
-  const input=e.target.closest('[data-media]'); if(!input || !input.files?.[0]) return;
-  const file=input.files[0]; if(file.size>8*1024*1024){alert('A imagem deve ter no máximo 8 MB.');input.value='';return;}
-  if(!/^image\/(jpeg|png|webp|gif)$/.test(file.type)){alert('Formato de imagem não suportado.');input.value='';return;}
-  try {
-    const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(Error('Não foi possível ler a imagem.'));reader.readAsDataURL(file)});
-    let optimized=data;
-    if(file.type!=='image/gif') optimized=await new Promise((resolve,reject)=>{const img=new Image();img.onload=()=>{const max=input.dataset.media==='avatar'?640:1800,scale=Math.min(1,max/Math.max(img.width,img.height)),canvas=document.createElement('canvas');canvas.width=Math.round(img.width*scale);canvas.height=Math.round(img.height*scale);canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);resolve(canvas.toDataURL('image/webp',.84))};img.onerror=()=>reject(Error('Imagem inválida.'));img.src=data});
-    if(optimized.length>2_800_000) throw Error('A imagem ficou muito grande. Escolha uma imagem menor.');
-    await api('/api/accounts/me/media','PATCH',{[input.dataset.media]:optimized});
-    dlg.close(); await profile(cur().handle); alert(input.dataset.media==='avatar'?'Foto de perfil atualizada.':'Banner atualizado.');
-  } catch(err){alert(err.message)} finally{input.value=''}
+let cropState = null;
+const openCropper = (file, type) => new Promise((resolve,reject) => {
+  const reader=new FileReader();
+  reader.onerror=()=>reject(Error('Não foi possível ler a imagem.'));
+  reader.onload=()=>{
+    const img=new Image();
+    img.onerror=()=>reject(Error('Imagem inválida.'));
+    img.onload=()=>{
+      const avatar=type==='avatar', outW=avatar?640:1800, outH=avatar?640:600;
+      const previewW=avatar?320:540, previewH=avatar?320:180;
+      const base=Math.max(previewW/img.width,previewH/img.height);
+      cropState={img,file,type,outW,outH,previewW,previewH,base,zoom:1,x:0,y:0,drag:false,lastX:0,lastY:0,resolve};
+      openDlg(`<h2>Enquadrar ${avatar?'foto de perfil':'banner'}</h2>
+        <p class="mu crop-help">Arraste a imagem para escolher a área visível. Ajuste o zoom até ficar como deseja.</p>
+        <div class="crop-stage ${avatar?'is-avatar':'is-banner'}"><canvas id="crop-preview" width="${previewW}" height="${previewH}"></canvas></div>
+        <label class="field crop-zoom"><span>Zoom</span><input id="crop-zoom" type="range" min="1" max="3" step=".01" value="1"></label>
+        <div class="crop-actions"><button type="button" class="btn ghost" data-crop-cancel>Cancelar</button><button type="button" class="btn" data-crop-save>Usar esta imagem</button></div>`);
+      const canvas=$('#crop-preview'),ctx=canvas.getContext('2d');
+      const draw=()=>{
+        const s=base*cropState.zoom, w=img.width*s,h=img.height*s;
+        const x=(previewW-w)/2+cropState.x,y=(previewH-h)/2+cropState.y;
+        ctx.clearRect(0,0,previewW,previewH);ctx.drawImage(img,x,y,w,h);
+      };
+      cropState.draw=draw;draw();
+      canvas.addEventListener('pointerdown',ev=>{cropState.drag=true;cropState.lastX=ev.clientX;cropState.lastY=ev.clientY;canvas.setPointerCapture(ev.pointerId)});
+      canvas.addEventListener('pointermove',ev=>{if(!cropState?.drag)return;cropState.x+=ev.clientX-cropState.lastX;cropState.y+=ev.clientY-cropState.lastY;cropState.lastX=ev.clientX;cropState.lastY=ev.clientY;draw()});
+      canvas.addEventListener('pointerup',()=>{if(cropState)cropState.drag=false});
+      $('#crop-zoom').addEventListener('input',ev=>{cropState.zoom=Number(ev.target.value);draw()});
+    };
+    img.src=reader.result;
+  };
+  reader.readAsDataURL(file);
 });
+const finishCrop = async () => {
+  if(!cropState)return;
+  const s=cropState,scale=Math.max(s.outW/s.img.width,s.outH/s.img.height)*s.zoom;
+  const sourceW=s.outW/scale,sourceH=s.outH/scale;
+  const centerX=s.img.width/2-s.x/(s.base*s.zoom),centerY=s.img.height/2-s.y/(s.base*s.zoom);
+  const sx=Math.max(0,Math.min(s.img.width-sourceW,centerX-sourceW/2));
+  const sy=Math.max(0,Math.min(s.img.height-sourceH,centerY-sourceH/2));
+  const canvas=document.createElement('canvas');canvas.width=s.outW;canvas.height=s.outH;
+  canvas.getContext('2d').drawImage(s.img,sx,sy,sourceW,sourceH,0,0,s.outW,s.outH);
+  const data=canvas.toDataURL('image/webp',.86);
+  if(data.length>2800000)throw Error('A imagem ficou muito grande. Escolha outra imagem.');
+  await api('/api/accounts/me/media','PATCH',{[s.type]:data});
+  dlg.close();cropState=null;await profile(cur().handle);
+};
+document.addEventListener('change',async e=>{
+  const input=e.target.closest('[data-media]');if(!input||!input.files?.[0])return;
+  const file=input.files[0],type=input.dataset.media;
+  if(file.size>8*1024*1024){alert('A imagem deve ter no máximo 8 MB.');input.value='';return}
+  if(!/^image\/(jpeg|png|webp|gif)$/.test(file.type)){alert('Formato de imagem não suportado.');input.value='';return}
+  try{
+    if(file.type==='image/gif'){
+      const reader=new FileReader();const data=await new Promise((ok,no)=>{reader.onload=()=>ok(reader.result);reader.onerror=()=>no(Error('Não foi possível ler a imagem.'));reader.readAsDataURL(file)});
+      if(data.length>2800000)throw Error('GIF muito grande. Escolha um arquivo menor.');
+      await api('/api/accounts/me/media','PATCH',{[type]:data});dlg.close();await profile(cur().handle);
+    }else await openCropper(file,type);
+  }catch(err){alert(err.message)}finally{input.value=''}
+});
+document.addEventListener('click',async e=>{
+  if(e.target.closest('[data-crop-cancel]')){cropState=null;dlg.close()}
+  if(e.target.closest('[data-crop-save]')){const b=e.target.closest('[data-crop-save]');b.disabled=true;try{await finishCrop()}catch(err){alert(err.message);b.disabled=false}}
+});
+
 document.addEventListener('click', async (e) => {
   const t = e.target.closest('[data-auth],[data-tab],[data-like],[data-follow],[data-switch],[data-act],[data-close]');
   if (!t) { const m = $('#menu'); if (m && !m.hidden && !e.target.closest('.acc-wrap')) m.hidden = true; return; }
