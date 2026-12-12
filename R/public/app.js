@@ -81,7 +81,8 @@ function shell() {
 }
 async function suggestions() {
   const list = await api('/api/suggestions').catch(() => []);
-  $('#right').innerHTML = `<div class="box"><h2>Quem seguir</h2>${list.length ? list.map((p) => `<a class="row" style="padding:10px 0;border:0" href="#/u/${esc(p.handle)}">${av(p)}<div class="pb"><b>${esc(p.name)}</b><div class="mu">@${esc(p.handle)}</div></div></a>`).join('') : '<p class="mu">Ninguém por aqui ainda. Crie outra conta para testar!</p>'}</div>`;
+  const right = $('#right'); if (!right) return;
+  right.innerHTML = `<div class="box"><h2>Quem seguir</h2>${list.length ? list.map((p) => `<a class="row" style="padding:10px 0;border:0" href="#/u/${esc(p.handle)}">${av(p)}<div class="pb"><b>${esc(p.name)}</b><div class="mu">@${esc(p.handle)}</div></div></a>`).join('') : '<p class="mu">Ninguém por aqui ainda. Crie outra conta para testar!</p>'}</div>`;
 }
 
 // ---------- rotas ----------
@@ -94,7 +95,7 @@ async function route() {
     on ? l.setAttribute('aria-current', 'page') : l.removeAttribute('aria-current');
   });
   const v = { home, search, messages, u: profile }[seg] || home;
-  try { await v(arg); } catch (e) { $('#view').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+  try { await v(arg); } catch (e) { const view = $('#view'); if (view) view.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
   scrollTo(0, 0);
 }
 const head = (title, back) => `<div class="top"><h1>${back ? `<a class="back" href="${back}" aria-label="Voltar">${ic('back')}</a>` : ''}${title}</h1></div>`;
@@ -126,7 +127,8 @@ async function search() {
     const v = e.target.value.trim();
     if (!v) return ($('#res').innerHTML = '');
     const r = await api('/api/search?q=' + encodeURIComponent(v));
-    $('#res').innerHTML = (r.accounts.length ? '<h2 style="padding:12px 16px">Pessoas</h2>' + r.accounts.map((p) => `<a class="row" href="#/u/${esc(p.handle)}">${av(p)}<div class="pb"><b>${esc(p.name)}</b> <span class="mu">@${esc(p.handle)}</span><p>${esc(p.bio)}</p></div></a>`).join('') : '')
+    const results = $('#res'); if (!results) return;
+    results.innerHTML = (r.accounts.length ? '<h2 style="padding:12px 16px">Pessoas</h2>' + r.accounts.map((p) => `<a class="row" href="#/u/${esc(p.handle)}">${av(p)}<div class="pb"><b>${esc(p.name)}</b> <span class="mu">@${esc(p.handle)}</span><p>${esc(p.bio)}</p></div></a>`).join('') : '')
       + (r.posts.length ? '<h2 style="padding:12px 16px">Posts</h2>' + r.posts.map(postH).join('') : '')
       || '<div class="empty">Nada encontrado.</div>';
   }, 250); };
@@ -174,7 +176,7 @@ async function chat(handle) {
 
 // ---------- diálogos ----------
 const dlg = $('#dlg');
-const openDlg = (h) => { dlg.innerHTML = h; dlg.showModal(); dlg.querySelector('input,textarea')?.focus(); };
+const openDlg = (h) => { if (!dlg || !dlg.isConnected) throw new Error('A janela de edição não está disponível. Recarregue a página.'); dlg.innerHTML = h; dlg.showModal(); dlg.querySelector('input,textarea')?.focus(); };
 const accForm = () => openDlg(`<h2>Adicionar outra conta</h2><form data-form="newacc" novalidate>
   <label class="field"><span>Nome</span><input name="name" maxlength="40" required></label>
   <label class="field"><span>@usuário</span><input name="handle" maxlength="15" autocapitalize="none" required></label>
@@ -250,7 +252,7 @@ const finishCrop = async () => {
   const data=canvas.toDataURL('image/webp',.86);
   if(data.length>2800000)throw Error('A imagem ficou muito grande. Escolha outra imagem.');
   await api('/api/accounts/me/media','PATCH',{[s.type]:data});
-  dlg.close();cropState=null;await profile(cur().handle);
+  if (dlg?.open) dlg.close(); cropState=null; me=await api('/api/me'); shell(); await profile(cur().handle);
 };
 document.addEventListener('change',async e=>{
   const input=e.target.closest('[data-media]');if(!input||!input.files?.[0])return;
@@ -261,7 +263,7 @@ document.addEventListener('change',async e=>{
     if(file.type==='image/gif'){
       const reader=new FileReader();const data=await new Promise((ok,no)=>{reader.onload=()=>ok(reader.result);reader.onerror=()=>no(Error('Não foi possível ler a imagem.'));reader.readAsDataURL(file)});
       if(data.length>2800000)throw Error('GIF muito grande. Escolha um arquivo menor.');
-      await api('/api/accounts/me/media','PATCH',{[type]:data});dlg.close();await profile(cur().handle);
+      await api('/api/accounts/me/media','PATCH',{[type]:data});if(dlg?.open)dlg.close();me=await api('/api/me');shell();await profile(cur().handle);
     }else await openCropper(file,type);
   }catch(err){alert(err.message)}finally{input.value=''}
 });
