@@ -26,7 +26,7 @@ const mentionText = (value) => {
   let html = '', last = 0, match;
   while ((match = pattern.exec(source))) {
     html += esc(source.slice(last, match.index)) + esc(match[1]) +
-      \`<a class="mention-link" href="#/u/${encodeURIComponent(match[2].toLowerCase())}">@${esc(match[2])}</a>\`;
+      `<a class="mention-link" href="#/u/${encodeURIComponent(match[2].toLowerCase())}">@${esc(match[2])}</a>`;
     last = pattern.lastIndex;
   }
   return html + esc(source.slice(last));
@@ -88,11 +88,11 @@ function renderMentionMenu(items) {
     hideMentionMenu();
     return;
   }
-  menu.innerHTML = items.map((account, index) => \`
+  menu.innerHTML = items.map((account, index) => `
     <button type="button" role="option" id="mention-option-\${index}" class="mention-option" data-mention-pick="\${index}" aria-selected="\${index === 0}">
       \${av(account, 'sm')}
       <span class="mention-option-copy"><b>\${esc(account.name)}</b><span class="mu">@\${esc(account.handle)}</span></span>
-    </button>\`).join('');
+    </button>`).join('');
   menu.hidden = false;
   mentionUI.field?.setAttribute('aria-expanded', 'true');
   paintMentionSelection();
