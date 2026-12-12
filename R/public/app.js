@@ -74,6 +74,7 @@ function shell() {
         <a href="#/messages" data-n="messages">${ic('mail')}<span>Mensagens</span></a>
         <a href="#/u/${esc(a.handle)}" data-n="u">${ic('user')}<span>Perfil</span></a>
       </nav>
+      <button type="button" class="sidebar-post-button" data-act="compose"><span class="sidebar-post-label">Post</span><span class="sidebar-post-mobile" aria-hidden="true">＋</span></button>
       <div class="acc-wrap">
         <div class="menu" id="menu" hidden role="menu">
           ${me.accounts.map((x) => `<button role="menuitem" data-switch="${x.id}" class="${x.id === me.active ? 'on' : ''}">${av(x, 'sm')}<span>${esc(x.name)}<br><small class="mu">@${esc(x.handle)}</small></span></button>`).join('')}
@@ -125,7 +126,7 @@ const head = (title, back) => `<div class="top"><h1>${back ? `<a class="back" hr
 const postH = (p) => `<article class="post post-clickable" data-post-id="${p.id}" data-feed-key="${esc(p.feed_key || p.id)}" tabindex="0" aria-label="Abrir post de ${esc(p.name)}">${av(p)}<div class="pb">${p.reposted_by_name ? `<div class="repost-label">${ic('repost')} ${esc(p.reposted_by_name)} repostou</div>` : ''}
   <div class="ph"><a class="nm" href="#/u/${esc(p.handle)}">${esc(p.name)}</a><span class="mu">@${esc(p.handle)} · ${ago(p.created_at)}</span></div>
   ${p.body ? `<p class="tx">${esc(p.body)}</p>` : ''}
-  ${p.has_image ? `<img class="post-image" src="/api/posts/${p.id}/image" alt="Imagem anexada à publicação" loading="lazy" decoding="async">` : ''}
+  ${p.has_image ? `<img class="post-image" tabindex="0" src="/api/posts/${p.id}/image" alt="Imagem anexada à publicação" loading="lazy" decoding="async">` : ''}
   <div class="post-actions">
     <button class="act" data-comment="${p.id}" aria-label="Comentar">${ic('comment')}<span>${p.comments || ''}</span></button>
     <button class="act ${p.reposted ? 'on' : ''}" data-repost="${p.id}" aria-label="Repostar" aria-pressed="${!!p.reposted}">${ic('repost')}<span>${p.reposts || ''}</span></button>
@@ -165,6 +166,47 @@ async function encodePostImage(file) {
   if (data.length > 2800000) throw Error('A imagem ficou muito grande mesmo após a compressão. Escolha outra imagem.');
   return data;
 }
+
+async function applyPostImage(file, form = $('.composer')) {
+  const submit = form?.querySelector('.composer-submit');
+  if (submit) submit.disabled = true;
+  try {
+    const data = await encodePostImage(file);
+    if (form && !form.isConnected) return;
+    postImageData = data;
+    const preview = $('#post-image-preview'), image = $('#post-image-preview-img'), err = form?.querySelector('.err');
+    if (image) image.src = data;
+    if (preview) preview.hidden = false;
+    if (err) err.textContent = '';
+    const input = $('#post-image-file');
+    if (input) input.value = '';
+  } finally {
+    if (submit?.isConnected) submit.disabled = false;
+  }
+}
+async function fileFromClipboardDataUrl(value) {
+  if (!/^data:image\\/(?:png|jpeg|webp);base64,/.test(value || '')) return null;
+  const blob = await (await fetch(value)).blob();
+  return new File([blob], 'imagem-colada.' + (blob.type.split('/')[1] || 'png'), { type: blob.type });
+}
+async function copyImageToClipboard(dataUrl) {
+  const sourceBlob = await (await fetch(dataUrl)).blob();
+  if (window.ClipboardItem && navigator.clipboard?.write) {
+    const bitmap = await createImageBitmap(sourceBlob);
+    const canvas = document.createElement('canvas');
+    canvas.width = bitmap.width; canvas.height = bitmap.height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw Error('Não foi possível copiar a imagem.');
+    ctx.drawImage(bitmap, 0, 0);
+    const png = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+    bitmap.close?.();
+    if (!png) throw Error('Não foi possível converter a imagem para copiar.');
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+    return;
+  }
+  throw Error('Seu navegador não permite copiar imagens pela área de transferência.');
+}
+
 function feedSkeleton() {
   return Array.from({ length: 5 }, () => `<div class="feed-skeleton" aria-hidden="true">
     <span class="sk-avatar"></span><div class="sk-content"><span class="sk-line sk-name"></span><span class="sk-line sk-body"></span><span class="sk-line sk-short"></span><div class="sk-actions"><i></i><i></i><i></i><i></i></div></div>
@@ -266,7 +308,7 @@ async function postDetail(id, version = viewVersion) {
         </div>
       </div>
       ${p.body ? `<p class="tx detail-body">${esc(p.body)}</p>` : ''}
-      ${p.has_image ? `<img class="post-image detail-post-image" src="/api/posts/${p.id}/image" alt="Imagem anexada à publicação" decoding="async">` : ''}
+      ${p.has_image ? `<img class="post-image detail-post-image" tabindex="0" src="/api/posts/${p.id}/image" alt="Imagem anexada à publicação" decoding="async">` : ''}
       <div class="detail-time"><time>${esc(stamp)}</time></div>
       <div class="post-actions detail-actions" aria-label="Ações da publicação">
         <button class="act" data-focus-reply="${p.id}" aria-label="Responder">${ic('comment')}<span>${count(p.comments)}</span></button>
@@ -490,29 +532,45 @@ document.addEventListener('submit', async (e) => {
 });
 document.addEventListener('pointerover', (e) => { const link = e.target.closest('a[href^="#/u/"]'); if (link) prefetchProfile(decodeURIComponent(link.getAttribute('href').slice(4))); });
 document.addEventListener('focusin', (e) => { const link = e.target.closest('a[href^="#/u/"]'); if (link) prefetchProfile(decodeURIComponent(link.getAttribute('href').slice(4))); });
+
+document.addEventListener('paste', async (e) => {
+  const form = e.target.closest('.composer');
+  if (!form) return;
+  const items = Array.from(e.clipboardData?.items || []);
+  const imageItem = items.find(item => item.kind === 'file' && /^image\\/(png|jpeg|webp)$/.test(item.type));
+  let file = imageItem?.getAsFile() || null;
+  if (!file) {
+    const text = e.clipboardData?.getData('text/plain') || '';
+    try { file = await fileFromClipboardDataUrl(text); } catch {}
+  }
+  if (!file) return;
+  e.preventDefault();
+  try { await applyPostImage(file, form); }
+  catch (error) { alert(error.message); }
+});
+document.addEventListener('copy', (e) => {
+  const activeImage = document.activeElement?.matches?.('.post-image, #post-image-preview-img')
+    ? document.activeElement : null;
+  const inComposer = e.target.closest?.('.composer');
+  const source = activeImage?.src || (inComposer ? postImageData : null);
+  if (!source || (window.getSelection()?.toString() || '').length) return;
+  e.preventDefault();
+  e.clipboardData?.setData('text/plain', source);
+  e.clipboardData?.setData('text/html', '<img src="' + source + '" alt="Imagem copiada do R">');
+  copyImageToClipboard(source).catch(() => {});
+});
 document.addEventListener('input', (e) => { if (e.target.id === 'pt') { const counter = $('#cnt'); if (counter) counter.textContent = 280 - e.target.value.length; } });
 document.addEventListener('change', async (e) => {
   const input = e.target;
   if (input.id === 'post-image-file' && input.files?.[0]) {
-    const form = input.closest('form'), submit = form?.querySelector('.composer-submit');
-    if (submit) submit.disabled = true;
-    try {
-      const data = await encodePostImage(input.files[0]);
-      if (!input.isConnected || !form?.isConnected) return;
-      postImageData = data;
-      const preview = $('#post-image-preview'), image = $('#post-image-preview-img');
-      if (image) image.src = data;
-      if (preview) preview.hidden = false;
-      const err = form.querySelector('.err'); if (err) err.textContent = '';
-    } catch (error) {
+    try { await applyPostImage(input.files[0], input.closest('form')); }
+    catch (error) {
       postImageData = null;
       input.value = '';
       const preview = $('#post-image-preview'), image = $('#post-image-preview-img');
       if (preview) preview.hidden = true;
       if (image) image.removeAttribute('src');
       alert(error.message);
-    } finally {
-      if (submit?.isConnected) submit.disabled = false;
     }
     return;
   }
@@ -661,6 +719,15 @@ document.addEventListener('click', async (e) => {
       refreshNotificationBadge();
       if (t.isConnected) { t.textContent = r.following ? 'Seguindo' : 'Seguir'; t.classList.toggle('on', r.following); const count = $('#fc'); if (count) count.textContent = String(Number(count.textContent) + (r.following ? 1 : -1)); } suggestions();
     } else if (d.switch) { $('#menu').hidden = true; await refreshMe(await api('/api/accounts/switch', 'POST', { id: +d.switch })); }
+    else if (d.act === 'compose') {
+      if ((location.hash.slice(2).split('/')[0] || 'home') !== 'home') {
+        location.hash = '#/home';
+        setTimeout(() => $('#pt')?.focus(), 90);
+      } else {
+        $('#pt')?.focus();
+        $('#pt')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }
     else if (d.act === 'menu') { const m = $('#menu'); m.hidden = !m.hidden; t.setAttribute('aria-expanded', !m.hidden); }
     else if (d.act === 'newacc') { $('#menu').hidden = true; accForm(); }
     else if (d.act === 'edit') editForm();
