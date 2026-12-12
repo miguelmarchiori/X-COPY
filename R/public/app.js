@@ -519,7 +519,7 @@ async function showComments(id) {
  
 // ---------- diálogos ----------
 const dlg = $('#dlg');
-const openDlg = (h) => { if (!dlg || !dlg.isConnected) throw new Error('A janela de edição não está disponível. Recarregue a página.'); dlg.innerHTML = h; dlg.showModal(); dlg.querySelector('input,textarea')?.focus(); };
+const openDlg = (h) => { if (!dlg || !dlg.isConnected) throw new Error('A janela de edição não está disponível. Recarregue a página.'); dlg.innerHTML = h; if (!dlg.open) dlg.showModal(); dlg.querySelector('[autofocus],input:not([type="file"]),textarea,button')?.focus(); };
 const accForm = () => openDlg(`<h2>Adicionar outra conta</h2><form data-form="newacc" novalidate>
   <label class="field"><span>Nome</span><input name="name" maxlength="40" required></label>
   <label class="field"><span>@usuário</span><input name="handle" maxlength="15" autocapitalize="none" required></label>
@@ -532,15 +532,15 @@ async function editForm(preserveDraft = false) {
   if(version!==viewVersion)return;
   const name=editTextDraft.name ?? a.name ?? cur().name;
   const bio=editTextDraft.bio ?? a.bio ?? '';
-  const avatarUrl=editMediaDraft.avatar || a.avatar_url || '';
-  const bannerUrl=editMediaDraft.banner || a.banner_url || '';
+  const avatarUrl=Object.hasOwn(editMediaDraft,'avatar') ? (editMediaDraft.avatar || '') : (a.avatar_url || '');
+  const bannerUrl=Object.hasOwn(editMediaDraft,'banner') ? (editMediaDraft.banner || '') : (a.banner_url || '');
   const avatarHtml=av({...a,avatar_url:avatarUrl},'lg');
   dlg.classList.add('edit-profile-dialog');
   openDlg(`<form class="edit-profile-form" id="edit-profile-form" data-form="edit" novalidate>
     <header class="edit-profile-header">
       <button type="button" class="edit-profile-cancel" data-close aria-label="Fechar">×</button>
       <div class="edit-profile-heading"><strong>Editar perfil</strong><span class="mu">Suas informações públicas</span></div>
-      <button class="edit-profile-save" type="submit">Salvar</button>
+      <button class="btn edit-profile-save" type="submit">Salvar</button>
     </header>
     <div class="edit-profile-content">
       <section class="edit-profile-media" aria-label="Fotos do perfil">
@@ -565,7 +565,7 @@ async function editForm(preserveDraft = false) {
       <div class="edit-profile-fields">
         <label class="edit-profile-field">
           <span>Nome</span>
-          <input id="edit-name" name="name" maxlength="40" value="${esc(name)}" placeholder="Seu nome" required>
+          <input id="edit-name" name="name" maxlength="40" value="${esc(name)}" placeholder="Seu nome" autocomplete="name" autofocus required>
           <small class="edit-field-count"><span id="edit-name-count">${String(name).length}</span>/40</small>
         </label>
         <label class="edit-profile-field edit-bio-field">
@@ -771,13 +771,13 @@ document.addEventListener('click',async e=>{
     const state=cropState;cropState=null;
     if(dlg?.open)dlg.close();
     state?.resolve(false);
-    await editForm(true);
+    setTimeout(()=>editForm(true).catch(()=>{}),0);
   }
   if(e.target.closest('[data-crop-save]')){const b=e.target.closest('[data-crop-save]');b.disabled=true;try{await finishCrop()}catch(err){alert(err.message);b.disabled=false}}
 });
 
 document.addEventListener('click', async (e) => {
-  const t = e.target.closest('[data-auth],[data-tab],[data-load-more],[data-reload-feed],[data-like],[data-repost],[data-comment],[data-bookmark],[data-share],[data-focus-reply],[data-scroll-comments],[data-remove-post-image],[data-follow],[data-switch],[data-act],[data-close]');
+  const t = e.target.closest('[data-auth],[data-tab],[data-load-more],[data-reload-feed],[data-like],[data-repost],[data-comment],[data-bookmark],[data-share],[data-focus-reply],[data-scroll-comments],[data-remove-post-image],[data-clear-media],[data-follow],[data-switch],[data-act],[data-close]');
   if (!t) {
     const card = e.target.closest('.post[data-post-id]');
     if (card && !e.target.closest('a,button,input,textarea,form')) { openPost(card.dataset.postId); return; }
