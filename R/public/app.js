@@ -457,21 +457,32 @@ function followListRow(p) {
     ${p.is_me ? '' : `<button type="button" class="btn follow-list-action ${p.is_following ? 'on' : ''}" data-follow="${esc(p.handle)}">${p.is_following ? 'Seguindo' : 'Seguir'}</button>`}
   </div>`;
 }
-async function loadFollowList(owner, kind, name) {
-  const content=$('#follow-list-content');
+async function loadFollowList(owner, kind, name, append=false) {
+  const content=$('#follow-list-content'), more=$('#follow-list-more');
   if(!content?.isConnected)return;
-  content.innerHTML=feedSkeleton();
+  const offset=append?Number(dlg.dataset.followOffset||0):0;
+  if(!append)content.innerHTML=feedSkeleton();
+  if(more)more.disabled=true;
   try {
-    const result=await api('/api/profile/'+encodeURIComponent(owner)+'/'+kind+'?limit=100');
+    const result=await api('/api/profile/'+encodeURIComponent(owner)+'/'+kind+'?limit=50&offset='+offset);
     if(!dlg.open||dlg.dataset.followOwner!==owner||dlg.dataset.followKind!==kind)return;
-    content.innerHTML=result.items.length
-      ? result.items.map(followListRow).join('')
-      : '<div class="empty follow-list-empty">'+(kind==='followers'?'Ninguém segue esta conta ainda.':'Esta conta ainda não segue ninguém.')+'</div>';
+    const html=result.items.map(followListRow).join('');
+    if(append)content.insertAdjacentHTML('beforeend',html);
+    else content.innerHTML=html||'<div class="empty follow-list-empty">'+(kind==='followers'?'Ninguém segue esta conta ainda.':'Esta conta ainda não segue ninguém.')+'</div>';
+    const nextOffset=offset+result.items.length;
+    dlg.dataset.followOffset=String(nextOffset);
     const total=$('#follow-list-total');
     if(total)total.textContent=result.total+' '+(kind==='followers'?'seguidores':'seguindo');
+    if(more){more.hidden=nextOffset>=result.total;more.disabled=false;}
   } catch(error) {
-    if(dlg.open&&dlg.dataset.followOwner===owner&&dlg.dataset.followKind===kind)
-      content.innerHTML='<div class="empty">'+esc(error.message)+' <button type="button" class="btn ghost" data-follow-retry> Tentar novamente</button></div>';
+    if(dlg.open&&dlg.dataset.followOwner===owner&&dlg.dataset.followKind===kind) {
+      if(!append)content.innerHTML='<div class="empty">'+esc(error.message)+' <button type="button" class="btn ghost" data-follow-retry>Tentar novamente</button></div>';
+      else {
+        const total=$('#follow-list-total');
+        if(total)total.textContent='Não foi possível carregar mais contas.';
+        if(more)more.disabled=false;
+      }
+    }
   }
 }
 function openFollowList(owner,kind,name) {
@@ -490,6 +501,7 @@ function openFollowList(owner,kind,name) {
     </nav>
     <div id="follow-list-total" class="follow-list-total">Carregando…</div>
     <div id="follow-list-content" class="follow-list-content">${feedSkeleton()}</div>
+    <button id="follow-list-more" class="follow-list-more" type="button" data-follow-more hidden>Carregar mais</button>
   </section>`);
   dlg.dataset.followOwner=owner;
   dlg.dataset.followKind=kind;
@@ -827,7 +839,7 @@ document.addEventListener('click',async e=>{
 });
 
 document.addEventListener('click', async (e) => {
-  const t = e.target.closest('[data-auth],[data-tab],[data-load-more],[data-reload-feed],[data-like],[data-repost],[data-comment],[data-bookmark],[data-share],[data-focus-reply],[data-scroll-comments],[data-remove-post-image],[data-clear-media],[data-follow-list],[data-follow-tab],[data-follow-retry],[data-follow-profile],[data-follow],[data-switch],[data-act],[data-close]');
+  const t = e.target.closest('[data-auth],[data-tab],[data-load-more],[data-reload-feed],[data-like],[data-repost],[data-comment],[data-bookmark],[data-share],[data-focus-reply],[data-scroll-comments],[data-remove-post-image],[data-clear-media],[data-follow-list],[data-follow-tab],[data-follow-retry],[data-follow-more],[data-follow-profile],[data-follow],[data-switch],[data-act],[data-close]');
   if (!t) {
     const card = e.target.closest('.post[data-post-id]');
     if (card && !e.target.closest('a,button,input,textarea,form')) { openPost(card.dataset.postId); return; }
@@ -844,6 +856,7 @@ document.addEventListener('click', async (e) => {
       openFollowList(owner,d.followTab,name);
     }
     else if (d.followRetry !== undefined) loadFollowList(dlg.dataset.followOwner,dlg.dataset.followKind,dlg.dataset.followOwner);
+    else if (d.followMore !== undefined) loadFollowList(dlg.dataset.followOwner,dlg.dataset.followKind,dlg.dataset.followOwner,true);
     else if (d.removePostImage !== undefined) { postImageData = null; const input = $('#post-image-file'), preview = $('#post-image-preview'), image = $('#post-image-preview-img'); if (input) input.value = ''; if (image) image.removeAttribute('src'); if (preview) preview.hidden = true; }
     else if (d.loadMore !== undefined) await loadFeedPage(true, viewVersion);
     else if (d.reloadFeed !== undefined) { feedCursor = null; await loadFeedPage(false, viewVersion); }
