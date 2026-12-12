@@ -45,6 +45,6 @@ app.get('/api/dm',auth,async(req,res)=>{const id=req.me.id;res.json((await q('SE
 app.get('/api/dm/:handle',auth,async(req,res)=>{const a=(await q('SELECT id,handle,name,color FROM accounts WHERE handle=$1',[req.params.handle.toLowerCase()])).rows[0];if(!a)return fail(res,404,'Perfil não encontrado');res.json({with:a,messages:(await q('SELECT (from_id=$1) mine,body,created_at FROM messages WHERE (from_id=$1 AND to_id=$2) OR (from_id=$2 AND to_id=$1) ORDER BY id LIMIT 200',[req.me.id,a.id])).rows})});
 app.post('/api/dm/:handle',auth,async(req,res)=>{const a=(await q('SELECT id FROM accounts WHERE handle=$1',[req.params.handle.toLowerCase()])).rows[0],b=String(req.body.body||'').trim();if(!a||String(a.id)===String(req.me.id))return fail(res,400,'Destinatário inválido');if(!b||b.length>1000)return fail(res,400,'Mensagem inválida');await q('INSERT INTO messages(from_id,to_id,body) VALUES($1,$2,$3)',[req.me.id,a.id,b]);res.json({ok:true})});
 app.use((e,req,res,next)=>{console.error(e);res.status(500).json({error:'Erro interno do servidor'})});
-app.get('*',(req,res)=>res.sendFile(path.join(__dirname,'public','index.html')));
+app.get(/.*/,(req,res)=>res.sendFile(path.join(__dirname,'public','index.html')));
 module.exports=app;
 if(require.main===module)app.listen(process.env.PORT||3000,()=>console.log('R online'));
