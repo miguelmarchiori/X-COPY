@@ -18,7 +18,7 @@ const I = {
 };
 const ic = (n, c = '') => `<svg class="ic ${c}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[n]}</svg>`;
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const av = (a, c = '') => `<span class="av ${c}" style="background:${esc(a.color)}" aria-hidden="true">${a.avatar_url ? `<img src="${esc(a.avatar_url)}" alt="">` : esc(a.name[0].toUpperCase())}</span>`;
+const av = (a, c = '') => `<span class="av ${c}" style="background:${esc(a.color)}" aria-hidden="true">${a.avatar_url ? `<img src="${esc(a.avatar_url)}" alt="" loading="lazy" decoding="async">` : esc(a.name[0].toUpperCase())}</span>`;
 const when = (s) => { const d = new Date(s); return Number.isNaN(d.getTime()) ? new Date(String(s).replace(' ', 'T') + 'Z') : d; };
 const ago = (s) => {
   const m = Math.max(0, (Date.now() - when(s)) / 60000);
@@ -34,7 +34,7 @@ async function api(url, method = 'GET', body) {
   return j;
 }
 
-let me = null, homeTab = 'all', timer = null, viewVersion = 0, suggestionVersion = 0, postBack = '#/home', detailSort = 'relevant';
+let me = null, homeTab = 'all', timer = null, viewVersion = 0, suggestionVersion = 0, postBack = '#/home', detailSort = 'relevant', feedCursor = null, feedBusy = false;
 const cur = () => me.accounts.find((a) => a.id === me.active);
 const openPost = (id) => { postBack = location.hash || '#/home'; location.hash = '#/post/' + id; };
 
@@ -119,8 +119,49 @@ const postH = (p) => `<article class="post post-clickable" data-post-id="${p.id}
   </div></div></article>`;
 const postsH = (l, msg) => l.length ? l.map(postH).join('') : `<div class="empty">${msg}</div>`;
 
+function feedSkeleton() {
+  return Array.from({ length: 5 }, () => `<div class="feed-skeleton" aria-hidden="true">
+    <span class="sk-avatar"></span><div class="sk-content"><span class="sk-line sk-name"></span><span class="sk-line sk-body"></span><span class="sk-line sk-short"></span><div class="sk-actions"><i></i><i></i><i></i><i></i></div></div>
+  </div>`).join('');
+}
+async function loadFeedPage(append = false, version = viewVersion) {
+  if (feedBusy || version !== viewVersion) return;
+  const list = $('#list'), more = $('#feed-more');
+  if (!list?.isConnected) return;
+  feedBusy = true;
+  if (more) more.disabled = true;
+  if (!append) list.innerHTML = feedSkeleton();
+  const params = new URLSearchParams({ tab: homeTab, limit: '24' });
+  if (append && feedCursor) {
+    params.set('before', feedCursor.before);
+    params.set('beforeKey', feedCursor.key);
+  }
+  try {
+    const page = await api('/api/posts?' + params.toString());
+    if (version !== viewVersion || !list.isConnected) return;
+    const emptyMessage = homeTab === 'following' ? 'Siga contas para ver os posts delas aqui.' : 'Nenhum post ainda. Seja o primeiro!';
+    const html = postsH(page.items || [], emptyMessage);
+    if (append) {
+      if (page.items?.length) list.insertAdjacentHTML('beforeend', html);
+    } else list.innerHTML = html;
+    feedCursor = page.nextCursor || null;
+    if (more) {
+      more.hidden = !feedCursor;
+      more.textContent = 'Carregar mais posts';
+    }
+  } catch (error) {
+    if (version === viewVersion && list.isConnected) {
+      if (append) list.insertAdjacentHTML('beforeend', `<p class="feed-error">${esc(error.message)} <button class="feed-retry" data-load-more> Tentar novamente</button></p>`);
+      else list.innerHTML = `<div class="empty feed-error">${esc(error.message)} <button class="feed-retry" data-reload-feed> Tentar novamente</button></div>`;
+    }
+  } finally {
+    feedBusy = false;
+    if (more?.isConnected) more.disabled = false;
+  }
+}
 async function home(_arg, version = viewVersion) {
   const view = $('#view'); if (!view || version !== viewVersion) return;
+  feedCursor = null; feedBusy = false;
   view.innerHTML = `<div class="top"><h1>Início</h1><div class="tabs" role="tablist">
     <button role="tab" data-tab="all" aria-selected="${homeTab === 'all'}">Para você</button>
     <button role="tab" data-tab="following" aria-selected="${homeTab === 'following'}">Seguindo</button></div></div>
@@ -129,9 +170,9 @@ async function home(_arg, version = viewVersion) {
       <textarea id="pt" name="body" maxlength="280" placeholder="O que está acontecendo?"></textarea>
       <div class="err" role="alert"></div>
       <div class="bar"><span class="mu" id="cnt">280</span><button class="btn">Postar</button></div></div></form>
-    <div id="list" aria-live="polite"></div>`;
-  const l = await api('/api/posts?tab=' + homeTab);
-  const list = $('#list'); if (version === viewVersion && list?.isConnected) list.innerHTML = postsH(l, homeTab === 'following' ? 'Siga contas para ver os posts delas aqui.' : 'Nenhum post ainda. Seja o primeiro!');
+    <div id="list" aria-live="polite">${feedSkeleton()}</div>
+    <div class="feed-more-wrap"><button id="feed-more" class="feed-more" type="button" data-load-more hidden>Carregar mais posts</button></div>`;
+  await loadFeedPage(false, version);
 }
 
 async function postDetail(id, version = viewVersion) {
@@ -416,7 +457,7 @@ document.addEventListener('click',async e=>{
 });
 
 document.addEventListener('click', async (e) => {
-  const t = e.target.closest('[data-auth],[data-tab],[data-like],[data-repost],[data-comment],[data-bookmark],[data-share],[data-focus-reply],[data-scroll-comments],[data-follow],[data-switch],[data-act],[data-close]');
+  const t = e.target.closest('[data-auth],[data-tab],[data-load-more],[data-reload-feed],[data-like],[data-repost],[data-comment],[data-bookmark],[data-share],[data-focus-reply],[data-scroll-comments],[data-follow],[data-switch],[data-act],[data-close]');
   if (!t) {
     const card = e.target.closest('.post[data-post-id]');
     if (card && !e.target.closest('a,button,input,textarea,form')) { openPost(card.dataset.postId); return; }
@@ -426,6 +467,8 @@ document.addEventListener('click', async (e) => {
   try {
     if (d.auth) authScreen(d.auth);
     else if (d.close !== undefined) dlg.close();
+    else if (d.loadMore !== undefined) await loadFeedPage(true, viewVersion);
+    else if (d.reloadFeed !== undefined) { feedCursor = null; await loadFeedPage(false, viewVersion); }
     else if (d.tab) { homeTab = d.tab; route(); }
     else if (d.like) {
       const r = await api(`/api/posts/${d.like}/like`, 'POST');
