@@ -20,6 +20,17 @@ const I = {
 };
 const ic = (n, c = '') => `<svg class="ic ${c}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[n]}</svg>`;
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const mentionText = (value) => {
+  const source = String(value ?? '');
+  const pattern = /(^|[^A-Za-z0-9_])@([a-z0-9_]{3,15})(?![a-z0-9_])/gi;
+  let html = '', last = 0, match;
+  while ((match = pattern.exec(source))) {
+    html += esc(source.slice(last, match.index)) + esc(match[1]) +
+      \`<a class="mention-link" href="#/u/${encodeURIComponent(match[2].toLowerCase())}">@${esc(match[2])}</a>\`;
+    last = pattern.lastIndex;
+  }
+  return html + esc(source.slice(last));
+};
 const av = (a, c = '') => `<span class="av ${c}" style="background:${esc(a.color)}" aria-hidden="true">${a.avatar_url ? `<img src="${esc(a.avatar_url)}" alt="" loading="lazy" decoding="async">` : esc(a.name[0].toUpperCase())}</span>`;
 const when = (s) => { const d = new Date(s); return Number.isNaN(d.getTime()) ? new Date(String(s).replace(' ', 'T') + 'Z') : d; };
 const ago = (s) => {
@@ -37,9 +48,102 @@ async function api(url, method = 'GET', body) {
 }
 
 let me = null, homeTab = 'all', timer = null, notificationTimer = null, viewVersion = 0, suggestionVersion = 0, suggestionsLoaded = false, postBack = '#/home', detailSort = 'relevant', feedCursor = null, feedBusy = false, feedObserver = null;
+let mentionRequest = 0, mentionLookupTimer = null, mentionUI = { field: null, menu: null, items: [], index: 0, start: 0, end: 0 };
 const profileCache = new Map(), profileRequests = new Map();
 let postImageData = null;
 const cur = () => me.accounts.find((a) => a.id === me.active);
+
+function hideMentionMenu() {
+  clearTimeout(mentionLookupTimer);
+  mentionLookupTimer = null;
+  mentionRequest++;
+  if (mentionUI.menu?.isConnected) {
+    mentionUI.menu.hidden = true;
+    mentionUI.menu.innerHTML = '';
+  }
+  mentionUI.field?.setAttribute('aria-expanded', 'false');
+  mentionUI.field?.removeAttribute('aria-activedescendant');
+  mentionUI = { field: null, menu: null, items: [], index: 0, start: 0, end: 0 };
+}
+function paintMentionSelection() {
+  const menu = mentionUI.menu;
+  if (!menu?.isConnected) return;
+  menu.querySelectorAll('[data-mention-pick]').forEach((button, index) => {
+    const active = index === mentionUI.index;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-selected', String(active));
+  });
+  const active = menu.querySelector('[data-mention-pick="' + mentionUI.index + '"]');
+  if (active) {
+    mentionUI.field?.setAttribute('aria-activedescendant', active.id);
+    active.scrollIntoView({ block: 'nearest' });
+  }
+}
+function renderMentionMenu(items) {
+  const menu = mentionUI.menu;
+  if (!menu?.isConnected) return;
+  mentionUI.items = items;
+  mentionUI.index = 0;
+  if (!items.length) {
+    hideMentionMenu();
+    return;
+  }
+  menu.innerHTML = items.map((account, index) => \`
+    <button type="button" role="option" id="mention-option-\${index}" class="mention-option" data-mention-pick="\${index}" aria-selected="\${index === 0}">
+      \${av(account, 'sm')}
+      <span class="mention-option-copy"><b>\${esc(account.name)}</b><span class="mu">@\${esc(account.handle)}</span></span>
+    </button>\`).join('');
+  menu.hidden = false;
+  mentionUI.field?.setAttribute('aria-expanded', 'true');
+  paintMentionSelection();
+}
+function updateMentionSuggestions(field) {
+  const wrap = field.closest('.mention-wrap');
+  const menu = wrap?.querySelector('.mention-menu');
+  if (!menu) { hideMentionMenu(); return; }
+  const caret = field.selectionStart ?? field.value.length;
+  const before = field.value.slice(0, caret);
+  const match = /(^|[^A-Za-z0-9_])@([A-Za-z0-9_]{1,15})$/.exec(before);
+  if (!match) { hideMentionMenu(); return; }
+  const query = match[2];
+  const start = caret - match[0].length + match[1].length;
+  if (mentionUI.menu && mentionUI.menu !== menu) {
+    mentionUI.menu.hidden = true;
+    mentionUI.menu.innerHTML = '';
+  }
+  clearTimeout(mentionLookupTimer);
+  const request = ++mentionRequest;
+  mentionUI = { field, menu, items: [], index: 0, start, end: caret, query };
+  menu.hidden = true;
+  menu.innerHTML = '';
+  field.setAttribute('aria-controls', menu.id || 'mention-suggestions');
+  field.setAttribute('aria-expanded', 'false');
+  mentionLookupTimer = setTimeout(async () => {
+    try {
+      const result = await api('/api/mentions?q=' + encodeURIComponent(query));
+      if (request !== mentionRequest || mentionUI.field !== field || !field.isConnected || field.selectionStart !== caret) return;
+      renderMentionMenu(result.accounts || []);
+    } catch {
+      if (request === mentionRequest) hideMentionMenu();
+    }
+  }, 140);
+}
+function chooseMention(index = mentionUI.index) {
+  const state = mentionUI, field = state.field, account = state.items[index];
+  if (!field?.isConnected || !account) return;
+  const before = field.value.slice(0, state.start);
+  const insert = '@' + account.handle + ' ';
+  const suffix = field.value.slice(state.end);
+  const max = field.maxLength > 0 ? field.maxLength : Infinity;
+  const safeSuffix = suffix.slice(0, Math.max(0, max - before.length - insert.length));
+  field.value = before + insert + safeSuffix;
+  const caret = before.length + insert.length;
+  field.focus();
+  field.setSelectionRange(caret, caret);
+  hideMentionMenu();
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
 const openPost = (id) => { postBack = location.hash || '#/home'; location.hash = '#/post/' + id; };
 
 // ---------- autenticação ----------
@@ -136,7 +240,7 @@ async function route() {
 const head = (title, back) => `<div class="top"><h1>${back ? `<a class="back" href="${back}" aria-label="Voltar">${ic('back')}</a>` : ''}${title}</h1></div>`;
 const postH = (p) => `<article class="post post-clickable" data-post-id="${p.id}" data-feed-key="${esc(p.feed_key || p.id)}" tabindex="0" aria-label="Abrir post de ${esc(p.name)}">${av(p)}<div class="pb">${p.reposted_by_name ? `<div class="repost-label">${ic('repost')} ${esc(p.reposted_by_name)} repostou</div>` : ''}
   <div class="ph"><a class="nm" href="#/u/${esc(p.handle)}">${esc(p.name)}</a><span class="mu">@${esc(p.handle)} · ${ago(p.created_at)}</span></div>
-  ${p.body ? `<p class="tx">${esc(p.body)}</p>` : ''}
+  ${p.body ? `<p class="tx">${mentionText(p.body)}</p>` : ''}
   ${p.has_image ? `<img class="post-image" tabindex="0" src="/api/posts/${p.id}/image" alt="Imagem anexada à publicação" loading="lazy" decoding="async">` : ''}
   <div class="post-actions">
     <button class="act" data-comment="${p.id}" aria-label="Comentar">${ic('comment')}<span>${p.comments || ''}</span></button>
@@ -277,7 +381,7 @@ async function home(_arg, version = viewVersion) {
     <button role="tab" data-tab="following" aria-selected="${homeTab === 'following'}">Seguindo</button></div></div>
     <form class="composer" data-form="post">${av(cur())}<div class="composer-main">
       <label class="sr" style="position:absolute;left:-9999px" for="pt">O que está acontecendo?</label>
-      <textarea id="pt" name="body" maxlength="280" placeholder="O que está acontecendo?"></textarea>
+      <div class="mention-wrap"><textarea id="pt" name="body" maxlength="280" placeholder="O que está acontecendo?" aria-autocomplete="list"></textarea><div class="mention-menu" id="mention-suggestions" role="listbox" aria-label="Contas para mencionar" hidden></div></div>
       <div id="post-image-preview" class="post-image-preview" hidden>
         <img id="post-image-preview-img" tabindex="0" alt="Prévia da imagem que será publicada">
         <button type="button" class="post-image-remove" data-remove-post-image aria-label="Remover imagem">Remover</button>
@@ -328,7 +432,7 @@ async function postDetail(id, version = viewVersion) {
           <span class="mu">@${esc(p.handle)}</span>
         </div>
       </div>
-      ${p.body ? `<p class="tx detail-body">${esc(p.body)}</p>` : ''}
+      ${p.body ? `<p class="tx detail-body">${mentionText(p.body)}</p>` : ''}
       ${p.has_image ? `<img class="post-image detail-post-image" tabindex="0" src="/api/posts/${p.id}/image" alt="Imagem anexada à publicação" decoding="async">` : ''}
       <div class="detail-time"><time>${esc(stamp)}</time></div>
       <div class="post-actions detail-actions" aria-label="Ações da publicação">
@@ -352,7 +456,7 @@ async function postDetail(id, version = viewVersion) {
       ${av(cur())}
       <div class="detail-reply-main">
         <label class="sr" style="position:absolute;left:-9999px" for="detail-reply">Responder ao post</label>
-        <textarea id="detail-reply" name="body" maxlength="280" placeholder="Postar sua resposta" required></textarea>
+        <div class="mention-wrap"><textarea id="detail-reply" name="body" maxlength="280" placeholder="Postar sua resposta" aria-autocomplete="list" required></textarea><div class="mention-menu" role="listbox" aria-label="Contas para mencionar" hidden></div></div>
         <div class="detail-reply-bottom">
           <span class="mu">Respondendo a @${esc(p.handle)}</span>
           <button class="btn">Responder</button>
@@ -369,7 +473,7 @@ async function postDetail(id, version = viewVersion) {
               <a class="nm" href="#/u/${esc(comment.handle)}">${esc(comment.name)}</a>
               <span class="mu">@${esc(comment.handle)} · ${ago(comment.created_at)}</span>
             </div>
-            <p class="tx">${esc(comment.body)}</p>
+            <p class="tx">${mentionText(comment.body)}</p>
           </div>
         </article>`).join('') : '<div class="empty">Ainda não há comentários. Comece a conversa.</div>'}
     </section>`;
@@ -523,11 +627,11 @@ async function notificationsPage(_arg, version = viewVersion) {
   view.innerHTML = head('Notificações') + '<div class="notification-loading">' + feedSkeleton() + '</div>';
   const data = await api('/api/notifications?limit=50');
   if (version !== viewVersion || !view.isConnected) return;
-  const labels = { like: 'curtiu sua publicação', repost: 'repostou sua publicação', comment: 'respondeu à sua publicação', follow: 'começou a seguir você' };
+  const labels = { like: 'curtiu sua publicação', repost: 'repostou sua publicação', comment: 'respondeu à sua publicação', follow: 'começou a seguir você', mention: 'mencionou você' };
   const items = data.items || [];
   const html = items.map(n => {
     const target = n.type === 'follow' ? '#/u/' + encodeURIComponent(n.handle) : '#/post/' + n.post_id;
-    const extra = n.type === 'comment' && n.comment_body ? '<p class="notification-excerpt">' + esc(n.comment_body) + '</p>' : '';
+    const extra = (n.type === 'comment' || (n.type === 'mention' && n.comment_id)) && n.comment_body ? '<p class="notification-excerpt">' + esc(n.comment_body) + '</p>' : '';
     return '<a class="notification-item ' + (n.read_at ? '' : 'unread') + '" href="' + target + '">' +
       av(n, 'sm') + '<div class="notification-copy"><p><b>' + esc(n.name) + '</b> <span class="mu">@' + esc(n.handle) + '</span> ' + labels[n.type] + '.</p>' +
       extra + '<time class="mu">' + ago(n.created_at) + '</time></div><span class="notification-dot"></span></a>';
@@ -571,9 +675,9 @@ async function showComments(id) {
   const title = post?.querySelector('.tx')?.textContent || 'Comentários';
   openDlg(`<h2>Comentários</h2>
     <div class="comment-context">${esc(title)}</div>
-    <div class="comment-list">${comments.length ? comments.map(c => `<div class="comment-item">${av(c,'sm')}<div class="pb"><div class="ph"><b>${esc(c.name)}</b><span class="mu">@${esc(c.handle)} · ${ago(c.created_at)}</span></div><p class="tx">${esc(c.body)}</p></div></div>`).join('') : '<p class="mu comment-empty">Seja o primeiro a comentar.</p>'}</div>
+    <div class="comment-list">${comments.length ? comments.map(c => `<div class="comment-item">${av(c,'sm')}<div class="pb"><div class="ph"><b>${esc(c.name)}</b><span class="mu">@${esc(c.handle)} · ${ago(c.created_at)}</span></div><p class="tx">${mentionText(c.body)}</p></div></div>`).join('') : '<p class="mu comment-empty">Seja o primeiro a comentar.</p>'}</div>
     <form data-form="comment" data-post="${id}" class="comment-form">
-      <textarea name="body" maxlength="280" placeholder="Escreva uma resposta..." required></textarea>
+      <div class="mention-wrap"><textarea name="body" maxlength="280" placeholder="Escreva uma resposta..." aria-autocomplete="list" required></textarea><div class="mention-menu" role="listbox" aria-label="Contas para mencionar" hidden></div></div>
       <div class="acts"><button type="button" class="btn ghost" data-close>Fechar</button><button class="btn">Responder</button></div>
       <div class="err" role="alert"></div>
     </form>`);
@@ -671,6 +775,33 @@ document.addEventListener('submit', async (e) => {
   try { await fn(Object.fromEntries(new FormData(f)), f); } catch (x) { if (err) err.textContent = x.message; }
   if (btn) btn.disabled = false;
 });
+
+document.addEventListener('click', (e) => {
+  const option = e.target.closest('[data-mention-pick]');
+  if (!option) return;
+  e.preventDefault();
+  chooseMention(Number(option.dataset.mentionPick));
+});
+document.addEventListener('pointerdown', (e) => {
+  if (!e.target.closest('.mention-wrap')) hideMentionMenu();
+});
+document.addEventListener('keydown', (e) => {
+  const field = e.target.closest('textarea[name="body"]');
+  if (!field || mentionUI.field !== field || mentionUI.menu?.hidden || !mentionUI.items.length) return;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    const delta = e.key === 'ArrowDown' ? 1 : -1;
+    mentionUI.index = (mentionUI.index + delta + mentionUI.items.length) % mentionUI.items.length;
+    paintMentionSelection();
+  } else if (e.key === 'Enter' || e.key === 'Tab') {
+    e.preventDefault();
+    chooseMention();
+  } else if (e.key === 'Escape') {
+    e.preventDefault();
+    hideMentionMenu();
+  }
+});
+
 document.addEventListener('pointerover', (e) => { const link = e.target.closest('a[href^="#/u/"]'); if (link) prefetchProfile(decodeURIComponent(link.getAttribute('href').slice(4))); });
 document.addEventListener('focusin', (e) => { const link = e.target.closest('a[href^="#/u/"]'); if (link) prefetchProfile(decodeURIComponent(link.getAttribute('href').slice(4))); });
 
@@ -716,6 +847,7 @@ document.addEventListener('input', (e) => {
     if(e.target.name==='bio'){editTextDraft.bio=e.target.value;const n=$('#edit-bio-count');if(n)n.textContent=e.target.value.length;}
   }
   if (e.target.id === 'pt') { const counter = $('#cnt'); if (counter) counter.textContent = 280 - e.target.value.length; }
+  if (e.target.matches('textarea[name="body"]') && ['post','comment','detail-comment'].includes(e.target.form?.dataset.form)) updateMentionSuggestions(e.target);
 });
 document.addEventListener('change', async (e) => {
   const input = e.target;
