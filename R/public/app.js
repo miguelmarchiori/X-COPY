@@ -100,13 +100,13 @@ async function route() {
     const on = l.dataset.n === seg && (seg !== 'u' || arg === cur().handle);
     on ? l.setAttribute('aria-current', 'page') : l.removeAttribute('aria-current');
   });
-  const v = { home, search, messages, u: profile }[seg] || home;
+  const v = { home, search, messages, u: profile, post: postDetail }[seg] || home;
   try { await v(arg, version); }
   catch (e) { const view = $('#view'); if (version === viewVersion && view?.isConnected) view.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
   if (version === viewVersion) scrollTo(0, 0);
 }
 const head = (title, back) => `<div class="top"><h1>${back ? `<a class="back" href="${back}" aria-label="Voltar">${ic('back')}</a>` : ''}${title}</h1></div>`;
-const postH = (p) => `<article class="post" data-feed-key="${esc(p.feed_key || p.id)}">${av(p)}<div class="pb">${p.reposted_by_name ? `<div class="repost-label">${ic('repost')} ${esc(p.reposted_by_name)} repostou</div>` : ''}
+const postH = (p) => `<article class="post post-clickable" data-post-id="${p.id}" data-feed-key="${esc(p.feed_key || p.id)}" tabindex="0" aria-label="Abrir post de ${esc(p.name)}">${av(p)}<div class="pb">${p.reposted_by_name ? `<div class="repost-label">${ic('repost')} ${esc(p.reposted_by_name)} repostou</div>` : ''}
   <div class="ph"><a class="nm" href="#/u/${esc(p.handle)}">${esc(p.name)}</a><span class="mu">@${esc(p.handle)} · ${ago(p.created_at)}</span></div>
   <p class="tx">${esc(p.body)}</p>
   <div class="post-actions">
@@ -129,6 +129,55 @@ async function home(_arg, version = viewVersion) {
     <div id="list" aria-live="polite"></div>`;
   const l = await api('/api/posts?tab=' + homeTab);
   const list = $('#list'); if (version === viewVersion && list?.isConnected) list.innerHTML = postsH(l, homeTab === 'following' ? 'Siga contas para ver os posts delas aqui.' : 'Nenhum post ainda. Seja o primeiro!');
+}
+
+async function postDetail(id, version = viewVersion) {
+  if (!/^\\d+$/.test(String(id || ''))) throw Error('Post não encontrado.');
+  const [p, comments] = await Promise.all([
+    api('/api/posts/' + encodeURIComponent(id)),
+    api('/api/posts/' + encodeURIComponent(id) + '/comments')
+  ]);
+  const view = $('#view');
+  if (version !== viewVersion || !view?.isConnected) return;
+  const stamp = when(p.created_at).toLocaleString('pt-BR', { dateStyle: 'long', timeStyle: 'short' });
+  view.innerHTML = `${head('Post', '#/home')}
+    <article class="post detail-post">
+      ${av(p)}
+      <div class="pb">
+        <div class="ph"><a class="nm" href="#/u/${esc(p.handle)}">${esc(p.name)}</a><span class="mu">@${esc(p.handle)}</span></div>
+        <p class="tx detail-body">${esc(p.body)}</p>
+        <time class="detail-time">${esc(stamp)}</time>
+        <div class="detail-stats">
+          <span><b>${p.reposts || 0}</b> reposts</span>
+          <span><b>${p.likes || 0}</b> curtidas</span>
+          <span><b>${p.comments || 0}</b> respostas</span>
+        </div>
+        <div class="post-actions detail-actions">
+          <button class="act ${p.reposted ? 'on' : ''}" data-repost="${p.id}" aria-label="Repostar" aria-pressed="${!!p.reposted}">${ic('repost')}<span>${p.reposts || ''}</span></button>
+          <button class="act ${p.liked ? 'on' : ''}" data-like="${p.id}" aria-pressed="${!!p.liked}" aria-label="Curtir">${ic('heart')}<span>${p.likes || ''}</span></button>
+        </div>
+      </div>
+    </article>
+    <form class="detail-reply" data-form="detail-comment" data-post="${p.id}">
+      ${av(cur())}
+      <div class="detail-reply-main">
+        <label class="sr" style="position:absolute;left:-9999px" for="detail-reply">Responder ao post</label>
+        <textarea id="detail-reply" name="body" maxlength="280" placeholder="Poste sua resposta" required></textarea>
+        <div class="detail-reply-bottom"><span class="mu">Respondendo a @${esc(p.handle)}</span><button class="btn">Responder</button></div>
+        <div class="err" role="alert"></div>
+      </div>
+    </form>
+    <section class="detail-comments" aria-label="Respostas">
+      ${comments.length ? comments.map(comment => `
+        <article class="comment-thread">
+          ${av(comment)}
+          <div class="pb">
+            <div class="ph"><a class="nm" href="#/u/${esc(comment.handle)}">${esc(comment.name)}</a><span class="mu">@${esc(comment.handle)} · ${ago(comment.created_at)}</span></div>
+            <p class="tx">${esc(comment.body)}</p>
+          </div>
+        </article>`).join('') : '<div class="empty">Ainda não há respostas. Comece a conversa.</div>'}
+    </section>`;
+  if (version === viewVersion) scrollTo(0, 0);
 }
 
 async function search(_arg, version = viewVersion) {
@@ -240,6 +289,7 @@ const forms = {
   dmgo: async (d, f) => { const h = d.handle.trim().replace(/^@/, '').toLowerCase(); await api('/api/dm/' + encodeURIComponent(h)); if (f.isConnected) location.hash = '#/messages/' + h; },
   send: async (d, f) => { await api('/api/dm/' + f.dataset.h, 'POST', d); if (!f.isConnected) return; f.reset(); const m = $('#msgs'); if (m) m.dataset.n = -1; clearInterval(timer); await chat(f.dataset.h, viewVersion); },
   comment: async (d, f) => { const id = f.dataset.post; await api(`/api/posts/${id}/comments`, 'POST', d); if (f.isConnected) { const trigger = document.querySelector(`[data-comment="${id}"]`); if (trigger) { const count = trigger.querySelector('span'); if (count) count.textContent = String(Number(count.textContent || 0) + 1); } dlg.close(); await showComments(id); } },
+  'detail-comment': async (d, f) => { const id = f.dataset.post; await api(`/api/posts/${id}/comments`, 'POST', d); if (f.isConnected) await postDetail(id, viewVersion); },
 };
 document.addEventListener('submit', async (e) => {
   const f = e.target, fn = forms[f.dataset.form]; if (!fn) return;
@@ -342,7 +392,11 @@ document.addEventListener('click',async e=>{
 
 document.addEventListener('click', async (e) => {
   const t = e.target.closest('[data-auth],[data-tab],[data-like],[data-repost],[data-comment],[data-follow],[data-switch],[data-act],[data-close]');
-  if (!t) { const m = $('#menu'); if (m && !m.hidden && !e.target.closest('.acc-wrap')) m.hidden = true; return; }
+  if (!t) {
+    const card = e.target.closest('.post[data-post-id]');
+    if (card && !e.target.closest('a,button,input,textarea,form')) { location.hash = '#/post/' + card.dataset.postId; return; }
+    const m = $('#menu'); if (m && !m.hidden && !e.target.closest('.acc-wrap')) m.hidden = true; return;
+  }
   const d = t.dataset;
   try {
     if (d.auth) authScreen(d.auth);
@@ -354,7 +408,7 @@ document.addEventListener('click', async (e) => {
     } else if (d.repost) {
       const r = await api(`/api/posts/${d.repost}/repost`, 'POST');
       if (t.isConnected) { t.classList.toggle('on', r.reposted); t.setAttribute('aria-pressed', r.reposted); const count = t.querySelector('span'); if (count) count.textContent = r.reposts || ''; }
-    } else if (d.comment) { await showComments(d.comment); }
+    } else if (d.comment) { location.hash = '#/post/' + d.comment; }
     else if (d.follow) {
       const r = await api('/api/follow/' + d.follow, 'POST');
       if (t.isConnected) { t.textContent = r.following ? 'Seguindo' : 'Seguir'; t.classList.toggle('on', r.following); const count = $('#fc'); if (count) count.textContent = String(Number(count.textContent) + (r.following ? 1 : -1)); } suggestions();
@@ -366,6 +420,9 @@ document.addEventListener('click', async (e) => {
   } catch (x) { alert(x.message); }
 });
 dlg.addEventListener('cancel', () => { if (cropState) { const state = cropState; cropState = null; state.resolve(false); } });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { const m = $('#menu'); if (m) m.hidden = true; } });
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { const m = $('#menu'); if (m) m.hidden = true; }
+  if (e.key === 'Enter' && e.target.matches('.post[data-post-id]')) location.hash = '#/post/' + e.target.dataset.postId;
+});
 window.addEventListener('hashchange', route);
 (async () => { try { me = await api('/api/me'); shell(); route(); } catch { authScreen(); } })();
