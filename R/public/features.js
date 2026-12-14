@@ -234,6 +234,7 @@
       const likeCount=buttons[2]?.querySelector('span')?.textContent||'0';
       actionBar.insertAdjacentHTML('beforeend','<button type="button" class="feature-interaction-count" data-feature-likes="'+postId+'">Curtidas '+esc(likeCount)+'</button><button type="button" class="feature-interaction-count" data-feature-reposts="'+postId+'">Reposts '+esc(repostCount)+'</button>');
     }
+    if(card.dataset.hasPoll==='true'){
     try{
       const poll=await api('/polls/'+postId);
       const box=document.createElement('section');box.className='feature-poll';
@@ -245,7 +246,8 @@
       }).join('')+'</div><small>'+total+' voto(s) · '+(expired?'Enquete encerrada':voted?'Você votou':'Escolha uma opção')+'</small>';
       const pb=$('.pb',card);const postActions=$('.post-actions',card);if(pb)pb.insertBefore(box,postActions||null);
     }catch{}
-  }
+
+    }  }
   async function applyPinned(handle){
     const wrapper=$('#profile-feature-posts');
     if(!wrapper||!handle||pinnedLoaded.has(wrapper))return;
