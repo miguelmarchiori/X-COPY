@@ -553,7 +553,7 @@ function renderProfile(data, version) {
       '<button type="button" class="profile-stat" data-follow-list="following" data-follow-owner="' + esc(a.handle) + '" data-follow-name="' + esc(a.name) + '"><b>' + a.following + '</b> seguindo</button>' +
       '<button type="button" class="profile-stat" data-follow-list="followers" data-follow-owner="' + esc(a.handle) + '" data-follow-name="' + esc(a.name) + '"><b id="fc">' + a.followers + '</b> seguidores</button>' +
     '</div></div>' +
-    postsH(posts, 'Ainda sem posts.');
+    postsH(posts, a.is_private && !a.is_me && !a.is_following ? (a.has_requested ? 'Esta conta é privada. Sua solicitação está pendente.' : 'Esta conta é privada. Solicite para seguir e ver as publicações.') : 'Ainda sem posts.');
 }
 async function profile(handle = cur().handle, version = viewVersion) {
   const key = String(handle || cur().handle).toLowerCase(), view = $('#view');
