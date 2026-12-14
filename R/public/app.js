@@ -529,14 +529,14 @@ function renderProfile(data, version) {
   const a = data.account, posts = data.posts, view = $('#view');
   if (version !== viewVersion || !view || !view.isConnected) return;
   view.innerHTML = head(esc(a.name), '#/home') +
-    '<div class="banner" style="--c:' + esc(a.color) + ';' + (a.banner_url ? "background-image:url('" + esc(a.banner_url) + "')" : '') + '"></div>' +
+    '<div class="banner" style="--c:' + esc(a.color) + ';--profile-accent:' + esc(a.profile_theme || '#1D9BF0') + ';' + (a.banner_url ? "background-image:url('" + esc(a.banner_url) + "')" : '') + '"></div>' +
     '<div class="pinfo"><div class="head">' + av(a, 'lg') + '<div class="profile-actions">' +
     (a.is_me ? '<button class="btn ghost" data-act="edit">Editar perfil</button>' :
       '<a class="btn ghost" href="#/messages/' + esc(a.handle) + '" aria-label="Enviar mensagem">' + ic('mail') + '</a>' +
       '<button class="btn ' + (a.is_following ? 'on' : '') + '" data-follow="' + esc(a.handle) + '">' + (a.is_following ? 'Seguindo' : 'Seguir') + '</button>') +
     '</div></div><h2 class="profile-name">' + esc(a.name) + (a.verified ? ' <span class="profile-verified" title="Conta verificada">✓</span>' : '') + '</h2><div class="mu">@' + esc(a.handle) + '</div>' +
     (a.bio ? '<p class="profile-bio">' + esc(a.bio) + '</p>' : '') +
-    ((a.location || a.website) ? '<div class="profile-extra">' + (a.location ? '<span>⌖ ' + esc(a.location) + '</span>' : '') + (a.website ? '<a href="' + esc(a.website) + '" target="_blank" rel="noopener noreferrer">↗ ' + esc(a.website.replace(/^https?:\\/\\//i, "").replace(/\\/$/, "")) + '</a>' : '') + '</div>' : '') +
+    ((a.location || a.website) ? '<div class="profile-extra">' + (a.location ? '<span>⌖ ' + esc(a.location) + '</span>' : '') + (a.website ? '<a href="' + esc(a.website) + '" target="_blank" rel="noopener noreferrer">↗ ' + esc(a.website.replace(/^https?:/i, '').replace(/^\\/\\//, '')) + '</a>' : '') + '</div>' : '') +
     '<p class="mu profile-joined">Entrou em ' + when(a.created_at).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' }) + '</p>' +
     '<div class="stats profile-stats">' +
       '<button type="button" class="profile-stat" data-follow-list="following" data-follow-owner="' + esc(a.handle) + '" data-follow-name="' + esc(a.name) + '"><b>' + a.following + '</b> seguindo</button>' +
