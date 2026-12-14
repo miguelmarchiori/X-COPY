@@ -544,7 +544,7 @@ function renderProfile(data, version) {
     '<div class="pinfo"><div class="head">' + av(a, 'lg') + '<div class="profile-actions">' +
     (a.is_me ? '<button class="btn ghost" data-act="edit">Editar perfil</button>' :
       '<a class="btn ghost" href="#/messages/' + esc(a.handle) + '" aria-label="Enviar mensagem">' + ic('mail') + '</a>' +
-      '<button class="btn ' + (a.is_following ? 'on' : '') + '" data-follow="' + esc(a.handle) + '">' + (a.is_following ? 'Seguindo' : 'Seguir') + '</button>') +
+      '<button class="btn ' + (a.is_following ? 'on' : a.has_requested ? 'requested' : '') + '" data-follow="' + esc(a.handle) + '">' + (a.is_following ? 'Seguindo' : a.has_requested ? 'Solicitado' : 'Seguir') + '</button>') +
     '</div></div><h2 class="profile-name">' + esc(a.name) + (a.verified ? ' <span class="profile-verified" title="Conta verificada">✓</span>' : '') + '</h2><div class="mu">@' + esc(a.handle) + '</div>' +
     (a.bio ? '<p class="profile-bio">' + esc(a.bio) + '</p>' : '') +
     ((a.location || a.website) ? '<div class="profile-extra">' + (a.location ? '<span>⌖ ' + esc(a.location) + '</span>' : '') + (a.website ? '<a href="' + esc(a.website) + '" target="_blank" rel="noopener noreferrer">↗ ' + esc(a.website.replace(/^https?:/i, '').replace('//', '')) + '</a>' : '') + '</div>' : '') +
@@ -1082,12 +1082,14 @@ document.addEventListener('click', async (e) => {
         if (error.name !== 'AbortError') window.prompt('Copie o link da publicação:', url);
       }
     } else if (d.follow) {
+      const wasFollowing=t.classList.contains('on');
       const r = await api('/api/follow/' + d.follow, 'POST');
       profileCache.delete(String(d.follow).toLowerCase());
       refreshNotificationBadge();
-      if (t.isConnected) { t.textContent = r.following ? 'Seguindo' : 'Seguir'; t.classList.toggle('on', r.following); }
+      if (t.isConnected) { t.textContent = r.following ? 'Seguindo' : r.requested ? 'Solicitado' : 'Seguir'; t.classList.toggle('on', r.following); t.classList.toggle('requested', !!r.requested); }
       const currentProfile=(location.hash.slice(2).split('/')[0]==='u' ? decodeURIComponent(location.hash.slice(4)).toLowerCase() : '');
-      if(currentProfile===String(d.follow).toLowerCase()){const count=$('#fc');if(count)count.textContent=String(Math.max(0,Number(count.textContent)+(r.following?1:-1)));const cached=profileCache.get(currentProfile);if(cached){cached.data.account.followers=Math.max(0,Number(cached.data.account.followers)+(r.following?1:-1));cached.at=Date.now();}}
+      const followerDelta=Number(!!r.following)-Number(wasFollowing);
+      if(currentProfile===String(d.follow).toLowerCase()&&followerDelta){const count=$('#fc');if(count)count.textContent=String(Math.max(0,Number(count.textContent)+followerDelta));}
       suggestions();
     } else if (d.switch) { $('#menu').hidden = true; await refreshMe(await api('/api/accounts/switch', 'POST', { id: +d.switch })); }
     else if (d.act === 'compose') {
