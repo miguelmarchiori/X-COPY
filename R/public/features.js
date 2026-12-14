@@ -1,0 +1,212 @@
+(() => {
+  'use strict';
+  const $=(s,r=document)=>r.querySelector(s);
+  const $$=(s,r=document)=>Array.from(r.querySelectorAll(s));
+  const esc=(v)=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const api=async(path,method='GET',body)=>{
+    const r=await fetch('/api/features'+path,{method,headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
+    const data=await r.json().catch(()=>({}));
+    if(!r.ok)throw Error(data.error||'Não foi possível concluir a operação.');
+    return data;
+  };
+  const dlg=$('#dlg');
+  let me=null,pinnedId=null,observer=null;
+  const open=(title,content)=>{
+    dlg.className='feature-dialog';
+    dlg.innerHTML='<div class="feature-dialog-head"><h2>'+esc(title)+'</h2><button type="button" data-feature-close aria-label="Fechar">×</button></div><div class="feature-dialog-body">'+content+'</div>';
+    if(!dlg.open)dlg.showModal();
+  };
+  const close=()=>{if(dlg.open)dlg.close()};
+  const error=(form,message)=>{const el=$('.err',form);if(el)el.textContent=message;else alert(message)};
+  const input=(name,label,placeholder='',type='text')=>'<label class="feature-field"><span>'+esc(label)+'</span><input name="'+esc(name)+'" type="'+type+'" placeholder="'+esc(placeholder)+'" required></label>';
+  const submit=(label)=>'<div class="err" role="alert"></div><button class="btn feature-submit" type="submit">'+esc(label)+'</button>';
+  const loadMe=async()=>{try{const r=await fetch('/api/me');if(r.ok){me=await r.json();return me;}}catch{}return null;};
+
+  async function trends(){
+    const box=$('#r-feature-trends');if(!box)return;
+    try{
+      const data=await api('/trends');
+      box.innerHTML=data.items.length?data.items.map(x=>'<a class="feature-trend" href="#/hashtag/'+encodeURIComponent(x.tag)+'"><b>#'+esc(x.tag)+'</b><small>'+x.posts+' posts</small></a>').join(''):'<p class="mu">Ainda não há hashtags em alta.</p>';
+    }catch{box.innerHTML='<p class="mu">Tendências indisponíveis.</p>';}
+  }
+  function toolsPanel(){
+    const right=$('#right');if(!right||$('#r-feature-tools'))return;
+    right.insertAdjacentHTML('beforeend','<section class="box feature-tools" id="r-feature-tools"><h2>Ferramentas do R</h2><div class="feature-tool-grid"><button data-feature-action="poll">Criar enquete</button><button data-feature-action="drafts">Rascunhos</button><button data-feature-action="schedule">Agendar post</button><button data-feature-action="lists">Listas</button><button data-feature-action="moderation">Bloqueios</button><button data-feature-action="settings">Configurações</button><button data-feature-action="export">Exportar dados</button></div><div class="feature-trends-title">Tendências · 7 dias</div><div id="r-feature-trends"><p class="mu">Carregando…</p></div></section>');
+    trends();
+  }
+  async function pollDialog(){
+    open('Criar enquete','<form data-feature-form="poll"><label class="feature-field"><span>Pergunta</span><textarea name="body" maxlength="280" rows="3" placeholder="Faça uma pergunta…" required></textarea></label><div class="feature-option-fields"><label class="feature-field"><span>Opção 1</span><input name="option1" maxlength="40" required></label><label class="feature-field"><span>Opção 2</span><input name="option2" maxlength="40" required></label><label class="feature-field"><span>Opção 3 (opcional)</span><input name="option3" maxlength="40"></label><label class="feature-field"><span>Opção 4 (opcional)</span><input name="option4" maxlength="40"></label></div><label class="feature-field"><span>Duração</span><select name="durationHours"><option value="24">1 dia</option><option value="1">1 hora</option><option value="6">6 horas</option><option value="12">12 horas</option><option value="72">3 dias</option><option value="168">7 dias</option></select></label>'+submit('Publicar enquete')+'</form>');
+  }
+  async function draftsDialog(){
+    const data=await api('/drafts');
+    open('Rascunhos',data.items.length?'<div class="feature-items">'+data.items.map(x=>'<article class="feature-item"><p>'+esc(x.body)+'</p><small>'+new Date(x.updated_at).toLocaleString('pt-BR')+'</small><div><button data-feature-use-draft="'+x.id+'">Continuar</button><button data-feature-delete-draft="'+x.id+'">Excluir</button></div></article>').join('')+'</div>':'<p class="mu">Você ainda não salvou rascunhos.</p>');
+  }
+  async function scheduleDialog(){
+    open('Agendar publicação','<form data-feature-form="schedule"><label class="feature-field"><span>Texto do post</span><textarea name="body" maxlength="280" rows="4" required placeholder="O que será publicado?"></textarea></label><label class="feature-field"><span>Data e hora</span><input name="publishAt" type="datetime-local" required></label>'+submit('Agendar')+'</form><div class="feature-separator"></div><h3>Agendamentos existentes</h3><div id="feature-schedules" class="feature-items"><p class="mu">Carregando…</p></div>');
+    const data=await api('/scheduled');
+    const list=$('#feature-schedules');if(!list)return;
+    list.innerHTML=data.items.length?data.items.map(x=>'<article class="feature-item"><p>'+esc(x.body)+'</p><small>'+new Date(x.publish_at).toLocaleString('pt-BR')+'</small><div><button data-feature-cancel-schedule="'+x.id+'">Cancelar</button></div></article>').join(''):'<p class="mu">Nenhuma publicação agendada.</p>';
+  }
+  async function listsDialog(){
+    const data=await api('/lists');
+    open('Suas listas','<form data-feature-form="list">'+input('name','Nome da lista','Ex.: Amigos')+submit('Criar lista')+'</form><div class="feature-separator"></div><div class="feature-items">'+(data.items.length?data.items.map(x=>'<article class="feature-item"><b>'+esc(x.name)+'</b><small>'+x.members+' membros</small><div><button data-feature-open-list="'+x.id+'">Abrir</button><button data-feature-delete-list="'+x.id+'">Excluir</button></div></article>').join(''):'<p class="mu">Nenhuma lista criada.</p>')+'</div>');
+  }
+  async function listDetail(id){
+    const data=await api('/lists/'+id);
+    open(data.list.name,'<form data-feature-form="list-member" data-list="'+id+'">'+input('handle','Adicionar usuário','@usuario')+submit('Adicionar membro')+'</form><div class="feature-separator"></div><div class="feature-items">'+(data.members.length?data.members.map(x=>'<article class="feature-item"><b>'+esc(x.name)+'</b><small>@'+esc(x.handle)+'</small><div><button data-feature-remove-member="'+esc(x.handle)+'" data-list="'+id+'">Remover</button></div></article>'):'<p class="mu">Esta lista ainda está vazia.</p>')+'</div>');
+  }
+  async function moderationDialog(){
+    const [blocks,mutes]=await Promise.all([api('/blocks'),api('/mutes')]);
+    const make=(title,kind,items)=>'<h3>'+title+'</h3><div class="feature-items">'+(items.length?items.map(x=>'<article class="feature-item"><b>'+esc(x.name)+'</b><small>@'+esc(x.handle)+'</small><div><button data-feature-un'+kind+'="'+esc(x.handle)+'">Desfazer</button></div></article>'):'<p class="mu">Nenhuma conta nesta lista.</p>')+'</div>';
+    open('Contas silenciadas e bloqueadas','<form data-feature-form="relation">'+input('handle','Adicionar conta','@usuario')+'<label class="feature-field"><span>Ação</span><select name="kind"><option value="mute">Silenciar</option><option value="block">Bloquear</option></select></label>'+submit('Aplicar')+'</form><div class="feature-separator"></div>'+make('Bloqueados','block',blocks.items)+make('Silenciados','mute',mutes.items));
+  }
+  async function settingsDialog(){
+    const s=await api('/settings');
+    open('Configurações','<form data-feature-form="settings"><label class="feature-check"><input type="checkbox" name="is_private" '+(s.is_private?'checked':'')+'> Conta privada</label><label class="feature-check"><input type="checkbox" name="show_sensitive" '+(s.show_sensitive?'checked':'')+'> Exibir conteúdo sensível</label><label class="feature-field"><span>Tema</span><select name="theme"><option value="dark" '+(s.theme==='dark'?'selected':'')+'>Escuro</option><option value="light" '+(s.theme==='light'?'selected':'')+'>Claro</option><option value="system" '+(s.theme==='system'?'selected':'')+'>Sistema</option></select></label><label class="feature-field"><span>Fonte</span><select name="font"><option value="default" '+(s.font==='default'?'selected':'')+'>Padrão</option><option value="serif" '+(s.font==='serif'?'selected':'')+'>Serifada</option><option value="mono" '+(s.font==='mono'?'selected':'')+'>Monoespaçada</option></select></label>'+submit('Salvar configurações')+'</form><p class="feature-note">A preferência visual é aplicada neste navegador. A conta privada é registrada, mas ainda não altera o fluxo de aprovação de seguidores.</p>');
+  }
+  async function report(kind,id){
+    const reason=prompt('Descreva o motivo da denúncia:');
+    if(!reason||!reason.trim())return;
+    await api('/reports','POST',{kind,targetId:id,reason:reason.trim()});
+    alert('Denúncia enviada.');
+  }
+  async function hashtag(tag){
+    const data=await api('/hashtag/'+encodeURIComponent(tag));
+    open('#'+data.tag,data.items.length?'<div class="feature-items">'+data.items.map(p=>'<article class="feature-item"><b>'+esc(p.name)+' · @'+esc(p.handle)+'</b><p>'+esc(p.body)+'</p><small>'+new Date(p.created_at).toLocaleString('pt-BR')+'</small></article>').join('')+'</div>':'<p class="mu">Nenhum post encontrado.</p>');
+  }
+  function applySettings(s){
+    const theme=s.theme==='system'?(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark'):s.theme;
+    document.documentElement.dataset.theme=theme;
+    document.documentElement.dataset.font=s.font;
+    document.documentElement.dataset.private=s.is_private?'true':'false';
+  }
+  function decorateText(root){
+    const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT,{acceptNode(node){
+      if(!node.nodeValue||!/#([a-z0-9_]{2,30})/i.test(node.nodeValue))return NodeFilter.FILTER_REJECT;
+      if(node.parentElement?.closest('a,button,script,style'))return NodeFilter.FILTER_REJECT;
+      return NodeFilter.FILTER_ACCEPT;
+    }});
+    const nodes=[];while(walker.nextNode())nodes.push(walker.currentNode);
+    for(const node of nodes){
+      const frag=document.createDocumentFragment(),re=/#([a-z0-9_]{2,30})/gi;let last=0,m;
+      while((m=re.exec(node.nodeValue))){frag.append(document.createTextNode(node.nodeValue.slice(last,m.index)));const a=document.createElement('a');a.href='#/hashtag/'+encodeURIComponent(m[1].toLowerCase());a.className='feature-hashtag';a.textContent=m[0];frag.append(a);last=re.lastIndex;}
+      frag.append(document.createTextNode(node.nodeValue.slice(last)));node.replaceWith(frag);
+    }
+  }
+  async function decoratePost(card){
+    const postId=card.dataset.postId;if(!postId||card.dataset.featureDecorated)return;
+    card.dataset.featureDecorated='1';
+    const text=$('.tx',card);if(text)decorateText(text);
+    if(me&&card.querySelector('.ph a.nm')?.getAttribute('href')==='#/u/'+me.accounts.find(a=>String(a.id)===String(me.active))?.handle){
+      const actions=$('.post-owner-actions',card);
+      if(actions&&!actions.querySelector('[data-feature-pin]')){
+        if(pinnedId===null){try{const p=await api('/pinned/'+me.accounts.find(a=>String(a.id)===String(me.active)).handle);pinnedId=p.post?.id?String(p.post.id):'';}catch{pinnedId='';}}
+        actions.insertAdjacentHTML('beforeend','<button type="button" data-feature-pin="'+postId+'">'+(pinnedId===String(postId)?'Desafixar':'Fixar')+'</button>');
+      }
+    }else if(!$('.feature-report-button',card)){
+      const actions=$('.post-actions',card);if(actions)actions.insertAdjacentHTML('beforeend','<button class="feature-report-button" type="button" data-feature-report-post="'+postId+'" title="Denunciar publicação">Denunciar</button>');
+    }
+    try{
+      const poll=await api('/polls/'+postId);
+      const box=document.createElement('section');box.className='feature-poll';
+      const total=Number(poll.total||0),voted=!!poll.my_vote,expired=!!poll.expired;
+      box.innerHTML='<div class="feature-poll-options">'+poll.options.map(o=>{
+        const pct=total?Math.round(o.votes*100/total):0;
+        if(!voted&&!expired)return '<button type="button" class="feature-poll-choice" data-feature-vote="'+o.id+'" data-poll-post="'+postId+'">'+esc(o.label)+'</button>';
+        return '<div class="feature-poll-result"><div class="feature-poll-result-top"><span>'+esc(o.label)+'</span><b>'+pct+'%</b></div><div class="feature-poll-track"><i style="width:'+pct+'%"></i></div></div>';
+      }).join('')+'</div><small>'+total+' voto(s) · '+(expired?'Enquete encerrada':voted?'Você votou':'Escolha uma opção')+'</small>';
+      const pb=$('.pb',card);const postActions=$('.post-actions',card);if(pb)pb.insertBefore(box,postActions||null);
+    }catch{}
+  }
+  function scan(){
+    toolsPanel();
+    const composer=$('.composer .bar');if(composer&&!$('[data-feature-action="save-draft"]',composer))composer.insertAdjacentHTML('afterbegin','<button type="button" class="feature-save-draft" data-feature-action="save-draft">Salvar rascunho</button>');
+    $$('.post[data-post-id]').forEach(decoratePost);
+    $$('.detail-post .tx').forEach(decorateText);
+    $$('.post[data-post-id]').forEach(card=>{
+      if(!$('.feature-report-button',card)&&card.querySelector('.post-actions')&&card.querySelector('.ph a.nm')?.getAttribute('href')!=='#/u/'+me?.accounts.find(a=>String(a.id)===String(me.active))?.handle){
+        card.querySelector('.post-actions').insertAdjacentHTML('beforeend','<button class="feature-report-button" type="button" data-feature-report-post="'+card.dataset.postId+'">Denunciar</button>');
+      }
+    });
+  }
+  function observe(){
+    if(observer)observer.disconnect();
+    observer=new MutationObserver(()=>{if(scanQueued)return;scanQueued=true;requestAnimationFrame(()=>{scanQueued=false;scan();});});
+    observer.observe(document.body,{childList:true,subtree:true});
+    scan();
+  }
+  let scanQueued=false;
+
+  document.addEventListener('click',async e=>{
+    const action=e.target.closest('[data-feature-action]')?.dataset.featureAction;
+    const target=e.target.closest('[data-feature-vote],[data-feature-pin],[data-feature-report-post],[data-feature-use-draft],[data-feature-delete-draft],[data-feature-cancel-schedule],[data-feature-open-list],[data-feature-delete-list],[data-feature-remove-member],[data-feature-unblock],[data-feature-unmute],[data-feature-close],a[href^="#/hashtag/"]');
+    if(!action&&!target)return;
+    try{
+      if(action==='poll'){await pollDialog();return;}
+      if(action==='drafts'){await draftsDialog();return;}
+      if(action==='schedule'){await scheduleDialog();return;}
+      if(action==='lists'){await listsDialog();return;}
+      if(action==='moderation'){await moderationDialog();return;}
+      if(action==='settings'){await settingsDialog();return;}
+      if(action==='export'){location.href='/api/features/export';return;}
+      if(action==='save-draft'){
+        const body=$('#pt')?.value?.trim()||'';if(!body)throw Error('Escreva algo no campo do post antes de salvar.');
+        await api('/drafts','POST',{body});alert('Rascunho salvo.');return;
+      }
+      if(!target)return;
+      if(target.hasAttribute('data-feature-close')){close();return;}
+      if(target.hasAttribute('data-feature-vote')){
+        const result=await api('/polls/'+target.dataset.pollPost+'/vote','POST',{optionId:target.dataset.featureVote});
+        const poll=await api('/polls/'+target.dataset.pollPost);
+        const card=target.closest('.post');if(card){card.dataset.featureDecorated='';$('.feature-poll',card)?.remove();decoratePost(card);}
+        return;
+      }
+      if(target.hasAttribute('data-feature-pin')){
+        const result=await api('/posts/'+target.dataset.featurePin+'/pin','POST');pinnedId=result.pinned?target.dataset.featurePin:'';
+        target.textContent=result.pinned?'Desafixar':'Fixar';return;
+      }
+      if(target.hasAttribute('data-feature-report-post')){await report('post',target.dataset.featureReportPost);return;}
+      if(target.hasAttribute('data-feature-use-draft')){
+        const rows=await api('/drafts');const draft=rows.items.find(x=>String(x.id)===target.dataset.featureUseDraft);if(!draft)return;
+        close();if(!$('#pt'))location.hash='#/home';setTimeout(()=>{const field=$('#pt');if(field){field.value=draft.body;field.dispatchEvent(new Event('input',{bubbles:true}));field.focus();}},120);return;
+      }
+      if(target.hasAttribute('data-feature-delete-draft')){await api('/drafts/'+target.dataset.featureDeleteDraft,'DELETE');await draftsDialog();return;}
+      if(target.hasAttribute('data-feature-cancel-schedule')){await api('/scheduled/'+target.dataset.featureCancelSchedule,'DELETE');await scheduleDialog();return;}
+      if(target.hasAttribute('data-feature-open-list')){await listDetail(target.dataset.featureOpenList);return;}
+      if(target.hasAttribute('data-feature-delete-list')){await api('/lists/'+target.dataset.featureDeleteList,'DELETE');await listsDialog();return;}
+      if(target.hasAttribute('data-feature-remove-member')){await api('/lists/'+target.dataset.list+'/members/'+encodeURIComponent(target.dataset.featureRemoveMember),'DELETE');await listDetail(target.dataset.list);return;}
+      if(target.hasAttribute('data-feature-unblock')){await api('/block/'+encodeURIComponent(target.dataset.featureUnblock),'DELETE');await moderationDialog();return;}
+      if(target.hasAttribute('data-feature-unmute')){await api('/mute/'+encodeURIComponent(target.dataset.featureUnmute),'DELETE');await moderationDialog();return;}
+      if(target.matches('a[href^="#/hashtag/"]')){e.preventDefault();await hashtag(decodeURIComponent(target.getAttribute('href').split('/').pop()));return;}
+    }catch(err){alert(err.message);}
+  });
+
+  document.addEventListener('submit',async e=>{
+    const form=e.target;if(!form.matches('[data-feature-form]'))return;
+    e.preventDefault();const data=Object.fromEntries(new FormData(form));
+    const btn=$('button[type="submit"]',form);if(btn)btn.disabled=true;
+    try{
+      if(form.dataset.featureForm==='poll'){
+        const options=[data.option1,data.option2,data.option3,data.option4].filter(x=>String(x||'').trim());
+        const result=await api('/polls','POST',{body:data.body,options,durationHours:Number(data.durationHours)});
+        close();location.hash='#/home';setTimeout(()=>window.dispatchEvent(new Event('hashchange')),80);
+      }else if(form.dataset.featureForm==='schedule'){
+        const date=new Date(data.publishAt);await api('/scheduled','POST',{body:data.body,publishAt:date.toISOString()});await scheduleDialog();
+      }else if(form.dataset.featureForm==='list'){
+        await api('/lists','POST',{name:data.name});await listsDialog();
+      }else if(form.dataset.featureForm==='list-member'){
+        await api('/lists/'+form.dataset.list+'/members','POST',{handle:data.handle});await listDetail(form.dataset.list);
+      }else if(form.dataset.featureForm==='relation'){
+        await api('/'+data.kind+'/'+encodeURIComponent(data.handle),'POST');await moderationDialog();
+      }else if(form.dataset.featureForm==='settings'){
+        const result=await api('/settings','PATCH',{is_private:form.elements.is_private.checked,show_sensitive:form.elements.show_sensitive.checked,theme:data.theme,font:data.font});applySettings(result);close();
+      }
+    }catch(err){error(form,err.message);}finally{if(btn?.isConnected)btn.disabled=false;}
+  });
+
+  document.addEventListener('DOMContentLoaded',async()=>{
+    await loadMe();observe();
+    if(me){try{applySettings(await api('/settings'));}catch{}}
+  });
+  if(document.readyState!=='loading'){loadMe().then(()=>{observe();if(me)api('/settings').then(applySettings).catch(()=>{});});}
+})();
