@@ -280,7 +280,7 @@ async function feed(me,following=false,before=null,beforeId=null,beforeReposterI
   const last=items[items.length-1];
   return {items,nextCursor:hasMore&&last?{before:new Date(last.created_at).toISOString(),id:last.id,reposterId:last.reposter_id}:null};
 }
-app.get('/api/posts',auth,async(req,res)=>{const rawLimit=Number(req.query.limit)||24,limit=Math.min(40,Math.max(1,rawLimit));const before=req.query.before?new Date(req.query.before):null;const cursorId=String(req.query.beforeId||'');const validCursor=before&&!Number.isNaN(before.getTime())&&/^\\d+$/.test(cursorId);const cursor=validCursor?before:null;const beforeId=validCursor?cursorId:null;const beforeReposterId=validCursor&&/^\\d+$/.test(String(req.query.beforeReposterId||''))?String(req.query.beforeReposterId):null;res.set('Cache-Control','private, no-store');res.json(await feed(req.me.id,req.query.tab==='following',cursor,beforeId,beforeReposterId,limit))});
+app.get('/api/posts',auth,async(req,res)=>{const rawLimit=Number(req.query.limit)||24,limit=Math.min(40,Math.max(1,rawLimit));const before=req.query.before?new Date(req.query.before):null;const cursorId=String(req.query.beforeId||'');const validCursor=before&&!Number.isNaN(before.getTime())&&/^\d+$/.test(cursorId);const cursor=validCursor?before:null;const beforeId=validCursor?cursorId:null;const beforeReposterId=validCursor&&/^\d+$/.test(String(req.query.beforeReposterId||''))?String(req.query.beforeReposterId):null;res.set('Cache-Control','private, no-store');res.json(await feed(req.me.id,req.query.tab==='following',cursor,beforeId,beforeReposterId,limit))});
 app.post('/api/posts',auth,async(req,res)=>{
   const b=String(req.body.body||'').trim(),legacyImage=String(req.body.image||'');
   const images=Array.isArray(req.body.images)?req.body.images:[];
@@ -358,7 +358,7 @@ app.post('/api/posts/:id/comments',auth,async(req,res)=>{
   const id=Number(req.params.id),body=String(req.body.body||'').trim(),parentRaw=String(req.body.parentCommentId||'').trim();
   if(!Number.isSafeInteger(id)||id<1)return fail(res,404,'Post não encontrado');
   if(!body||body.length>280)return fail(res,400,'O comentário deve ter de 1 a 280 caracteres');
-  if(parentRaw&&!/^\\d+$/.test(parentRaw))return fail(res,400,'Comentário de resposta inválido');
+  if(parentRaw&&!/^\d+$/.test(parentRaw))return fail(res,400,'Comentário de resposta inválido');
   const p=(await q('SELECT account_id FROM posts p WHERE p.id=$1 AND (p.account_id=$2 OR NOT COALESCE((SELECT s.is_private FROM account_settings s WHERE s.account_id=p.account_id),false) OR EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=$2 AND f.followed_id=p.account_id))',[id,req.me.id])).rows[0];
   if(!p)return fail(res,404,'Post não encontrado');
   let parent=null;
@@ -373,7 +373,7 @@ app.post('/api/posts/:id/comments',auth,async(req,res)=>{
 });
 app.post('/api/comments/:id/like',auth,async(req,res)=>{
   const id=String(req.params.id||'');
-  if(!/^\\d+$/.test(id))return fail(res,404,'Comentário não encontrado');
+  if(!/^\d+$/.test(id))return fail(res,404,'Comentário não encontrado');
   const comment=(await q(`SELECT c.id,c.account_id,c.post_id FROM comments c JOIN posts p ON p.id=c.post_id
     WHERE c.id=$1 AND (p.account_id=$2 OR NOT COALESCE((SELECT s.is_private FROM account_settings s WHERE s.account_id=p.account_id),false) OR EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=$2 AND f.followed_id=p.account_id))`,[id,req.me.id])).rows[0];
   if(!comment)return fail(res,404,'Comentário não encontrado');
@@ -388,7 +388,7 @@ app.post('/api/comments/:id/like',auth,async(req,res)=>{
 });
 app.post('/api/comments/:id/repost',auth,async(req,res)=>{
   const id=String(req.params.id||'');
-  if(!/^\\d+$/.test(id))return fail(res,404,'Comentário não encontrado');
+  if(!/^\d+$/.test(id))return fail(res,404,'Comentário não encontrado');
   const comment=(await q(`SELECT c.id,c.account_id,c.post_id FROM comments c JOIN posts p ON p.id=c.post_id
     WHERE c.id=$1 AND (p.account_id=$2 OR NOT COALESCE((SELECT s.is_private FROM account_settings s WHERE s.account_id=p.account_id),false) OR EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=$2 AND f.followed_id=p.account_id))`,[id,req.me.id])).rows[0];
   if(!comment)return fail(res,404,'Comentário não encontrado');
