@@ -136,6 +136,23 @@ dialog .acts{display:flex;gap:8px;justify-content:flex-end}
 .comment-list{max-height:42vh;overflow:auto}
 .comment-item{display:flex;gap:10px;padding:12px 0;border-bottom:1px solid var(--line)}
 .comment-item .tx{font-size:14px}
+.comment-thread{display:flex;gap:10px;padding:13px 16px;border-bottom:1px solid var(--line);min-width:0}
+.comment-thread .pb{min-width:0}
+.comment-thread .tx{font-size:14px;margin:4px 0 7px;white-space:pre-wrap;overflow-wrap:anywhere}
+.comment-thread-reply{margin-left:28px;background:#FFFFFF04}
+.comment-thread .av{width:40px;height:40px}
+.comment-thread-reply .av{width:32px;height:32px}
+.comment-actions{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.comment-action{display:inline-flex;align-items:center;gap:5px;min-height:30px;padding:3px 6px;border-radius:999px;color:var(--mu);font-size:12px}
+.comment-action .ic{width:16px;height:16px}
+.comment-action:hover{background:var(--hover);color:var(--tx)}
+.comment-action.comment-like.on{color:#F91880}
+.comment-action.comment-repost.on{color:#00BA7C}
+.comment-action:disabled{opacity:.5;cursor:wait}
+.comment-reply-context{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 9px;padding:7px 10px;border-radius:9px;background:var(--hover);color:var(--mu);font-size:12px}
+.comment-reply-context[hidden]{display:none}
+.comment-reply-context button{width:25px;height:25px;border-radius:50%;font-size:18px;color:var(--mu)}
+.comment-reply-context button:hover{background:var(--line);color:var(--tx)}
 .comment-empty{padding:24px 0;text-align:center}
 .comment-form{margin-top:14px}
 .comment-form textarea{width:100%;min-height:82px;resize:vertical;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px;outline:0}
