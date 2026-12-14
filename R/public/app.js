@@ -239,7 +239,7 @@ async function route() {
   }
 }
 const head = (title, back) => `<div class="top"><h1>${back ? `<a class="back" href="${back}" aria-label="Voltar">${ic('back')}</a>` : ''}${title}</h1></div>`;
-const postH = (p) => `<article class="post post-clickable" data-post-id="${p.id}" data-image-count="${p.image_count||1}" data-feed-key="${esc(p.feed_key || p.id)}" tabindex="0" aria-label="Abrir post de ${esc(p.name)}">${av(p)}<div class="pb">${p.reposted_by_name ? `<div class="repost-label">${ic('repost')} ${esc(p.reposted_by_name)} repostou</div>` : ''}
+const postH = (p) => `<article class="post post-clickable" data-post-id="${p.id}" data-image-count="${p.image_count||1}" data-sensitive="${!!p.is_sensitive}" data-feed-key="${esc(p.feed_key || p.id)}" tabindex="0" aria-label="Abrir post de ${esc(p.name)}">${av(p)}<div class="pb">${p.reposted_by_name ? `<div class="repost-label">${ic('repost')} ${esc(p.reposted_by_name)} repostou</div>` : ''}
   <div class="ph"><a class="nm" href="#/u/${esc(p.handle)}">${esc(p.name)}</a><span class="mu">@${esc(p.handle)} · ${ago(p.created_at)}</span></div>
   ${p.body ? `<p class="tx">${mentionText(p.body)}</p>` : ''}
   ${p.has_image ? `<img class="post-image" tabindex="0" src="/api/posts/${p.id}/images/0" alt="Imagem anexada à publicação" loading="lazy" decoding="async">` : ''}
@@ -407,6 +407,10 @@ async function home(_arg, version = viewVersion) {
         <img id="post-image-preview-img" tabindex="0" alt="Prévia das imagens que serão publicadas"><span id="post-image-count"></span>
         <button type="button" class="post-image-remove" data-remove-post-image aria-label="Remover imagem">Remover</button>
       </div>
+      <div class="post-metadata-row">
+        <label class="post-location-field"><span>Localização</span><input type="text" name="location" maxlength="80" placeholder="Adicionar localização (opcional)"></label>
+        <label class="post-sensitive-field"><input type="checkbox" name="is_sensitive"> <span>Marcar como conteúdo sensível</span></label>
+      </div>
       <div class="err" role="alert"></div>
       <div class="bar">
         <div class="composer-tools">
@@ -445,7 +449,7 @@ async function postDetail(id, version = viewVersion) {
     <div class="top detail-top">
       <h1><a class="back" href="${esc(postBack)}" aria-label="Voltar">${ic('back')}</a><span>Postar</span></h1>
     </div>
-    <article class="detail-post" data-post-id="${p.id}" data-image-count="${p.image_count||1}" aria-label="Publicação">
+    <article class="detail-post" data-post-id="${p.id}" data-image-count="${p.image_count||1}" data-sensitive="${!!p.is_sensitive}" aria-label="Publicação">
       <div class="detail-author">
         ${av(p)}
         <div class="detail-author-info">
@@ -845,7 +849,7 @@ const refreshMe = async (j) => { me = j || await api('/api/me'); shell(); route(
 const forms = {
   login: async (d) => refreshMe((await api('/api/auth/login', 'POST', d), null)),
   register: async (d) => refreshMe((await api('/api/auth/register', 'POST', d), null)),
-  post: async (d, f) => { const p = await api('/api/posts', 'POST', {body:d.body,images:postImagesData}); if (!f.isConnected) return; f.reset(); postImageData = null; postImagesData = []; const preview = $('#post-image-preview'), previewImage = $('#post-image-preview-img'), count=$('#post-image-count'); if (preview) preview.hidden = true; if (previewImage) previewImage.removeAttribute('src'); if(count)count.textContent=''; const counter = $('#cnt'), list = $('#list'); if (counter) counter.textContent = 280; if (list?.isConnected) { list.insertAdjacentHTML('afterbegin', postH(p)); list.querySelector('.empty')?.remove(); } },
+  post: async (d, f) => { const p = await api('/api/posts', 'POST', {body:d.body,images:postImagesData,location:d.location,is_sensitive:d.is_sensitive==='on'}); if (!f.isConnected) return; f.reset(); postImageData = null; postImagesData = []; const preview = $('#post-image-preview'), previewImage = $('#post-image-preview-img'), count=$('#post-image-count'); if (preview) preview.hidden = true; if (previewImage) previewImage.removeAttribute('src'); if(count)count.textContent=''; const counter = $('#cnt'), list = $('#list'); if (counter) counter.textContent = 280; if (list?.isConnected) { list.insertAdjacentHTML('afterbegin', postH(p)); list.querySelector('.empty')?.remove(); } },
   newacc: async (d) => { dlg.close(); location.hash = '#/home'; await refreshMe(await api('/api/accounts', 'POST', d)); },
   edit: async (d) => {
     await api('/api/accounts/me', 'PATCH', d);
