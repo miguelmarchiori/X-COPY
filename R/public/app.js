@@ -176,7 +176,7 @@ function shell() {
         <a href="#/home" data-n="home">${ic('home')}<span>Início</span></a>
         <a href="#/search" data-n="search">${ic('search')}<span>Buscar</span></a>
         <a href="#/notifications" data-n="notifications" class="nav-notifications">${ic('bell')}<span>Notificações</span><span id="notification-badge" class="notification-badge" hidden></span></a>
-        <a href="#/messages" data-n="messages">${ic('mail')}<span>Mensagens</span></a>
+        <a href="#/messages" data-n="messages" class="nav-messages">${ic('mail')}<span>Mensagens</span><span id="dm-notification-badge" class="notification-badge" hidden></span></a>
         <a href="#/u/${esc(a.handle)}" data-n="u">${ic('user')}<span>Perfil</span></a>
       </nav>
       <button type="button" class="sidebar-post-button" data-act="compose"><span class="sidebar-post-label">Post</span><span class="sidebar-post-mobile" aria-hidden="true">＋</span></button>
