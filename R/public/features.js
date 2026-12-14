@@ -33,7 +33,7 @@
   async function featureMenu(){
     let adminButton='';
     try{const status=await api('/admin/status');if(status.is_admin)adminButton='<button data-feature-action="admin">Administração</button>';}catch{}
-    open('Ferramentas do R','<div class="feature-tool-grid feature-modal-tools"><button data-feature-action="poll">Criar enquete</button><button data-feature-action="drafts">Rascunhos</button><button data-feature-action="schedule">Agendar post</button><button data-feature-action="lists">Listas</button><button data-feature-action="moderation">Bloqueios e silenciados</button><button data-feature-action="settings">Configurações</button><button data-feature-action="export">Exportar meus dados</button>'+adminButton+'</div><p class="feature-note">Recursos sociais e opções da conta.</p>');
+    open('Ferramentas do R','<div class="feature-tool-grid feature-modal-tools"><button data-feature-action="poll">Criar enquete</button><button data-feature-action="drafts">Rascunhos</button><button data-feature-action="schedule">Agendar post</button><button data-feature-action="lists">Listas</button><button data-feature-action="moderation">Bloqueios e silenciados</button><button data-feature-action="requests">Solicitações</button><button data-feature-action="settings">Configurações</button><button data-feature-action="export">Exportar meus dados</button>'+adminButton+'</div><p class="feature-note">Recursos sociais e opções da conta.</p>');
   }
   function toolsPanel(){
     const right=$('#right');if(!right||$('#r-feature-tools'))return;
@@ -60,6 +60,11 @@
   async function listDetail(id){
     const data=await api('/lists/'+id);
     open(data.list.name,'<form data-feature-form="list-member" data-list="'+id+'">'+input('handle','Adicionar usuário','@usuario')+submit('Adicionar membro')+'</form><div class="feature-separator"></div><div class="feature-items">'+(data.members.length?data.members.map(x=>'<article class="feature-item"><b>'+esc(x.name)+'</b><small>@'+esc(x.handle)+'</small><div><button data-feature-remove-member="'+esc(x.handle)+'" data-list="'+id+'">Remover</button></div></article>'):'<p class="mu">Esta lista ainda está vazia.</p>')+'</div>');
+  }
+  async function followRequestsDialog(){
+    const data=await api('/follow-requests');
+    const rows=data.items.map(x=>'<article class="feature-item feature-request"><div class="feature-person"><span class="feature-person-avatar" style="background:'+esc(x.color)+'">'+(x.avatar_url?'<img src="'+esc(x.avatar_url)+'" alt="">':esc(x.name.slice(0,1).toUpperCase()))+'</span><span><b>'+esc(x.name)+'</b><small>@'+esc(x.handle)+'</small></span></div><div><button type="button" data-follow-request-accept="'+x.id+'">Aceitar</button><button type="button" data-follow-request-reject="'+x.id+'">Recusar</button></div></article>').join('');
+    open('Solicitações para seguir',rows?'<div class="feature-items">'+rows+'</div>':'<p class="mu">Nenhuma solicitação pendente.</p>');
   }
   async function moderationDialog(){
     const [blocks,mutes]=await Promise.all([api('/blocks'),api('/mutes')]);
@@ -203,7 +208,7 @@
 
   document.addEventListener('click',async e=>{
     const action=e.target.closest('[data-feature-action]')?.dataset.featureAction;
-    const target=e.target.closest('[data-feature-vote],[data-feature-pin],[data-feature-report-post],[data-feature-use-draft],[data-feature-delete-draft],[data-feature-cancel-schedule],[data-feature-open-list],[data-feature-delete-list],[data-feature-remove-member],[data-feature-unblock],[data-feature-unmute],[data-feature-close],[data-feature-likes],[data-feature-reposts],[data-feature-profile-tab],a[href^="#/hashtag/"]');
+    const target=e.target.closest('[data-feature-vote],[data-feature-pin],[data-feature-report-post],[data-feature-use-draft],[data-feature-delete-draft],[data-feature-cancel-schedule],[data-feature-open-list],[data-feature-delete-list],[data-feature-remove-member],[data-feature-unblock],[data-feature-unmute],[data-feature-close],[data-feature-likes],[data-feature-reposts],[data-feature-profile-tab],[data-follow-request-accept],[data-follow-request-reject],a[href^="#/hashtag/"]');
     if(!action&&!target)return;
     try{
       if(action==='menu'){featureMenu();return;}
@@ -214,6 +219,7 @@
       if(action==='schedule'){await scheduleDialog();return;}
       if(action==='lists'){await listsDialog();return;}
       if(action==='moderation'){await moderationDialog();return;}
+      if(action==='requests'){await followRequestsDialog();return;}
       if(action==='settings'){await settingsDialog();return;}
       if(action==='export'){location.href='/api/features/export';return;}
       if(action==='save-draft'){
@@ -258,6 +264,9 @@
       if(target.hasAttribute('data-feature-remove-member')){await api('/lists/'+target.dataset.list+'/members/'+encodeURIComponent(target.dataset.featureRemoveMember),'DELETE');await listDetail(target.dataset.list);return;}
       if(target.hasAttribute('data-feature-unblock')){await api('/block/'+encodeURIComponent(target.dataset.featureUnblock),'DELETE');await moderationDialog();return;}
       if(target.hasAttribute('data-feature-unmute')){await api('/mute/'+encodeURIComponent(target.dataset.featureUnmute),'DELETE');await moderationDialog();return;}
+      if(target.hasAttribute('data-follow-request-accept')){await api('/follow-requests/'+target.dataset.followRequestAccept+'/accept','POST',{});await followRequestsDialog();return;}
+      if(target.hasAttribute('data-follow-request-reject')){await api('/follow-requests/'+target.dataset.followRequestReject+'/reject','POST',{});await followRequestsDialog();return;}
+
       if(target.matches('a[href^="#/hashtag/"]')){e.preventDefault();await hashtag(decodeURIComponent(target.getAttribute('href').split('/').pop()));return;}
     }catch(err){alert(err.message);}
   });
