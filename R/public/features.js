@@ -30,8 +30,10 @@
       box.innerHTML=data.items.length?data.items.map(x=>'<a class="feature-trend" href="#/hashtag/'+encodeURIComponent(x.tag)+'"><b>#'+esc(x.tag)+'</b><small>'+x.posts+' posts</small></a>').join(''):'<p class="mu">Ainda não há hashtags em alta.</p>';
     }catch{box.innerHTML='<p class="mu">Tendências indisponíveis.</p>';}
   }
-  function featureMenu(){
-    open('Ferramentas do R','<div class="feature-tool-grid feature-modal-tools"><button data-feature-action="poll">Criar enquete</button><button data-feature-action="drafts">Rascunhos</button><button data-feature-action="schedule">Agendar post</button><button data-feature-action="lists">Listas</button><button data-feature-action="moderation">Bloqueios e silenciados</button><button data-feature-action="settings">Configurações</button><button data-feature-action="export">Exportar meus dados</button></div><p class="feature-note">Recursos sociais e opções da conta.</p>');
+  async function featureMenu(){
+    let adminButton='';
+    try{const status=await api('/admin/status');if(status.is_admin)adminButton='<button data-feature-action="admin">Administração</button>';}catch{}
+    open('Ferramentas do R','<div class="feature-tool-grid feature-modal-tools"><button data-feature-action="poll">Criar enquete</button><button data-feature-action="drafts">Rascunhos</button><button data-feature-action="schedule">Agendar post</button><button data-feature-action="lists">Listas</button><button data-feature-action="moderation">Bloqueios e silenciados</button><button data-feature-action="settings">Configurações</button><button data-feature-action="export">Exportar meus dados</button>'+adminButton+'</div><p class="feature-note">Recursos sociais e opções da conta.</p>');
   }
   function toolsPanel(){
     const right=$('#right');if(!right||$('#r-feature-tools'))return;
@@ -69,6 +71,17 @@
     open('Configurações','<form data-feature-form="settings"><label class="feature-check"><input type="checkbox" name="is_private" '+(s.is_private?'checked':'')+'> Conta privada</label><label class="feature-check"><input type="checkbox" name="show_sensitive" '+(s.show_sensitive?'checked':'')+'> Exibir conteúdo sensível</label><label class="feature-field"><span>Tema</span><select name="theme"><option value="dark" '+(s.theme==='dark'?'selected':'')+'>Escuro</option><option value="light" '+(s.theme==='light'?'selected':'')+'>Claro</option><option value="system" '+(s.theme==='system'?'selected':'')+'>Sistema</option></select></label><label class="feature-field"><span>Fonte</span><select name="font"><option value="default" '+(s.font==='default'?'selected':'')+'>Padrão</option><option value="serif" '+(s.font==='serif'?'selected':'')+'>Serifada</option><option value="mono" '+(s.font==='mono'?'selected':'')+'>Monoespaçada</option></select></label>'+submit('Salvar configurações')+'</form><p class="feature-note">A preferência visual é aplicada neste navegador. A conta privada é registrada, mas ainda não altera o fluxo de aprovação de seguidores.</p>');
   }
 
+  async function profileHistory(handle){
+    const data=await api('/profile-history/'+encodeURIComponent(handle));
+    const labels={name:'Nome',bio:'Biografia',location:'Localização',website:'Site',profile_theme:'Cor do perfil'};
+    const rows=data.items.map(x=>'<article class="feature-item"><b>'+esc(labels[x.field]||x.field)+'</b><p class="feature-history-values">'+(x.old_value?'<span>'+esc(x.old_value)+'</span>':'<span class="mu">Vazio</span>')+' → '+(x.new_value?'<span>'+esc(x.new_value)+'</span>':'<span class="mu">Vazio</span>')+'</p><small>'+new Date(x.created_at).toLocaleString('pt-BR')+'</small></article>').join('');
+    open('Histórico do perfil',rows?'<div class="feature-items">'+rows+'</div>':'<p class="mu">Nenhuma alteração registrada.</p>');
+  }
+  async function adminDialog(){
+    const [data]=await Promise.all([api('/admin/reports')]);
+    const rows=data.items.map(x=>'<article class="feature-item"><b>Denúncia #'+x.id+' · '+esc(x.target_kind)+' '+x.target_id+'</b><small>Por @'+esc(x.reporter)+' · '+new Date(x.created_at).toLocaleString('pt-BR')+'</small><p>'+esc(x.reason)+'</p><form data-feature-form="report-status" data-report-id="'+x.id+'"><select name="status"><option value="reviewing" '+(x.status==='reviewing'?'selected':'')+'>Em análise</option><option value="resolved" '+(x.status==='resolved'?'selected':'')+'>Resolvida</option><option value="dismissed" '+(x.status==='dismissed'?'selected':'')+'>Descartada</option></select><button class="feature-submit" type="submit">Atualizar denúncia</button></form></article>').join('');
+    open('Administração','<form data-feature-form="admin-verify"><label class="feature-field"><span>Usuário</span><input name="handle" placeholder="@usuario" required></label><label class="feature-check"><input type="checkbox" name="verified"> Conceder selo verificado</label>'+submit('Atualizar verificação')+'</form><div class="feature-separator"></div><h3>Denúncias</h3><div class="feature-items">'+(rows||'<p class="mu">Nenhuma denúncia pendente.</p>')+'</div>');
+  }
   async function interactionDialog(postId,kind){
     const data=await api('/posts/'+postId+'/'+kind);
     const title=kind==='likes'?'Curtiram esta publicação':'Repostaram esta publicação';
@@ -142,6 +155,11 @@
     if(!me&&$('#right'))ensureMe();
     const nav=$('.nav');
     if(nav&&!nav.querySelector('[data-feature-action="menu"]'))nav.insertAdjacentHTML('beforeend','<button type="button" class="feature-nav-button" data-feature-action="menu"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="5" r="2"/><circle cx="12" cy="5" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="12" cy="19" r="2"/><circle cx="19" cy="19" r="2"/></svg><span>Ferramentas</span></button>');
+    const profileInfo=$('.pinfo');
+    if(profileInfo&&!profileInfo.querySelector('[data-feature-action="profile-history"]')){
+      const actions=$('.profile-actions',profileInfo),handle=decodeURIComponent(location.hash.slice(4).split('/')[0]||'');
+      if(actions&&handle)actions.insertAdjacentHTML('beforeend','<button type="button" class="btn ghost feature-history-button" data-feature-action="profile-history" data-profile-handle="'+esc(handle)+'">Histórico</button>');
+    }
     toolsPanel();
     const composer=$('.composer .bar');if(composer&&!$('[data-feature-action="save-draft"]',composer))composer.insertAdjacentHTML('afterbegin','<button type="button" class="feature-save-draft" data-feature-action="save-draft">Salvar rascunho</button>');
     $$('.post[data-post-id]').forEach(decoratePost);
@@ -166,6 +184,8 @@
     if(!action&&!target)return;
     try{
       if(action==='menu'){featureMenu();return;}
+      if(action==='profile-history'){await profileHistory(e.target.closest('[data-profile-handle]')?.dataset.profileHandle||decodeURIComponent(location.hash.slice(4).split('/')[0]||''));return;}
+      if(action==='admin'){await adminDialog();return;}
       if(action==='poll'){await pollDialog();return;}
       if(action==='drafts'){await draftsDialog();return;}
       if(action==='schedule'){await scheduleDialog();return;}
@@ -227,6 +247,11 @@
         await api('/'+data.kind+'/'+encodeURIComponent(data.handle),'POST');await moderationDialog();
       }else if(form.dataset.featureForm==='settings'){
         const result=await api('/settings','PATCH',{is_private:form.elements.is_private.checked,show_sensitive:form.elements.show_sensitive.checked,theme:data.theme,font:data.font});applySettings(result);close();
+
+      }else if(form.dataset.featureForm==='admin-verify'){
+        await api('/admin/accounts/'+encodeURIComponent(data.handle)+'/verification','POST',{verified:form.elements.verified.checked});await adminDialog();
+      }else if(form.dataset.featureForm==='report-status'){
+        await api('/admin/reports/'+form.dataset.reportId,'PATCH',{status:data.status});await adminDialog();
       }
     }catch(err){error(form,err.message);}finally{if(btn?.isConnected)btn.disabled=false;}
   });
