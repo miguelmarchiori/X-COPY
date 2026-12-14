@@ -570,7 +570,7 @@ app.get('/api/groups/:id/messages/:messageId/image',auth,async(req,res)=>{
   res.send(Buffer.from(match[2],'base64'));
 });
 
-require('./features')(app,auth,q,fail);
+require('./features')(app,auth,q,fail,posts);
 app.use('/api',(req,res)=>fail(res,404,'Rota não encontrada'));
 app.use((e,req,res,next)=>{console.error(e);res.status(500).json({error:'Erro interno do servidor'})});
 app.get(/.*/,(req,res)=>res.sendFile(path.join(__dirname,'public','index.html')));
