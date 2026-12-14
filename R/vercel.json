@@ -1,25 +1,32 @@
 {
-  "version": 2,
-  "builds": [
-    {
-      "src": "api/index.js",
-      "use": "@vercel/node"
-    }
-  ],
+  "$schema": "https://openapi.vercel.sh/vercel.json",
   "routes": [
     {
       "src": "/api/(.*)",
       "dest": "/api/index.js"
     },
     {
+      "handle": "filesystem"
+    },
+    {
       "src": "/(.*)",
       "dest": "/api/index.js"
     }
   ],
-  "crons": [
-    {
-      "path": "/api/features/cron/publish",
-      "schedule": "* * * * *"
+  "functions": {
+    "api/scheduled-publisher.mjs": {
+      "experimentalTriggers": [
+        {
+          "type": "schedule/v1beta"
+        }
+      ]
     }
-  ]
+  },
+  "schedules": {
+    "publish-scheduled-posts": {
+      "schedule": "*/10 * * * *",
+      "function": "api/scheduled-publisher.mjs",
+      "timezone": "America/Sao_Paulo"
+    }
+  }
 }
