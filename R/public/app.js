@@ -903,7 +903,8 @@ function commentsMarkup(comments){
   return roots.map(root=>commentMarkup(root)+((children.get(String(root.id))||[]).map(reply=>commentMarkup(reply,1)).join(''))).join('');
 }
 function setCommentReply(commentId,author){
-  const form=$('#dlg form[data-form="comment"]')||$('#view form[data-form="detail-comment"]');
+  const dialogForm=$('#dlg')?.open?$('#dlg form[data-form="comment"]'):null;
+  const form=dialogForm||$('#view form[data-form="detail-comment"]');
   if(!form)return;
   const hidden=$('[name="parentCommentId"]',form),context=$('[data-comment-reply-context]',form),field=$('textarea[name="body"]',form);
   if(hidden)hidden.value=String(commentId);
