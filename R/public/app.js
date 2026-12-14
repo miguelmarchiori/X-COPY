@@ -152,7 +152,7 @@ function authScreen(mode = 'login') {
   viewVersion++; clearInterval(timer); clearInterval(notificationTimer);
   const reg = mode === 'register';
   $('#app').innerHTML = `<div class="auth"><div class="card">
-    <div class="logo">R</div><p class="sub">${reg ? "Um único login para gerenciar até 5 perfis." : "Entre com seu e-mail e senha."}</p>
+    <div class="logo" aria-label="ℝ">ℝ</div><p class="sub">${reg ? "Um único login para gerenciar até 5 perfis." : "Entre com seu e-mail e senha."}</p>
     <div class="tabs" role="tablist">
       <button role="tab" aria-selected="${!reg}" data-auth="login">Entrar</button>
       <button role="tab" aria-selected="${reg}" data-auth="register">Criar login</button></div>
@@ -171,7 +171,7 @@ function shell() {
   const a = cur();
   $('#app').innerHTML = `<div class="shell">
     <header class="side">
-      <div class="logo" aria-label="R">R</div>
+      <div class="logo" aria-label="ℝ">ℝ</div>
       <nav class="nav" aria-label="Principal">
         <a href="#/home" data-n="home">${ic('home')}<span>Início</span></a>
         <a href="#/search" data-n="search">${ic('search')}<span>Buscar</span></a>
