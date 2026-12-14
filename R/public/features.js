@@ -41,7 +41,7 @@
   async function featureMenu(){
     let adminButton='';
     try{const status=await api('/admin/status');if(status.is_admin)adminButton='<button data-feature-action="admin">Administração</button>';}catch{}
-    open('Ferramentas do R','<div class="feature-tool-grid feature-modal-tools"><button data-feature-action="poll">Criar enquete</button><button data-feature-action="drafts">Rascunhos</button><button data-feature-action="schedule">Agendar post</button><button data-feature-action="lists">Listas</button><button data-feature-action="moderation">Bloqueios e silenciados</button><button data-feature-action="requests">Solicitações</button><button data-feature-action="settings">Configurações</button><button data-feature-action="export">Exportar meus dados</button>'+adminButton+'</div><p class="feature-note">Recursos sociais e opções da conta.</p>');
+    open('Ferramentas do R','<div class="feature-tool-grid feature-modal-tools"><button data-feature-action="poll">Criar enquete</button><button data-feature-action="drafts">Rascunhos</button><button data-feature-action="schedule">Agendar post</button><button data-feature-action="lists">Listas</button><button data-feature-action="moderation">Bloqueios e silenciados</button><button data-feature-action="requests">Solicitações</button><button data-feature-action="settings">Configurações</button><button data-feature-action="export">Exportar meus dados</button><button data-feature-action="muted-conversations">Conversas silenciadas</button>'+adminButton+'</div><p class="feature-note">Recursos sociais e opções da conta.</p>');
   }
   function toolsPanel(){
     const right=$('#right');if(!right||$('#r-feature-tools'))return;
@@ -68,6 +68,11 @@
   async function listDetail(id){
     const data=await api('/lists/'+id);
     open(data.list.name,'<form data-feature-form="list-member" data-list="'+id+'">'+input('handle','Adicionar usuário','@usuario')+submit('Adicionar membro')+'</form><div class="feature-separator"></div><div class="feature-items">'+(data.members.length?data.members.map(x=>'<article class="feature-item"><b>'+esc(x.name)+'</b><small>@'+esc(x.handle)+'</small><div><button data-feature-remove-member="'+esc(x.handle)+'" data-list="'+id+'">Remover</button></div></article>'):'<p class="mu">Esta lista ainda está vazia.</p>')+'</div>');
+  }
+  async function mutedConversationsDialog(){
+    const data=await api('/conversations/muted');
+    const rows=data.items.map(x=>'<article class="feature-item"><b>'+esc(x.name)+'</b><small>@'+esc(x.handle)+'</small><div><button type="button" data-feature-unmute-conversation="'+esc(x.handle)+'">Reativar conversa</button></div></article>').join('');
+    open('Conversas silenciadas',rows?'<div class="feature-items">'+rows+'</div>':'<p class="mu">Nenhuma conversa silenciada.</p>');
   }
   async function followRequestsDialog(){
     const data=await api('/follow-requests');
@@ -260,7 +265,7 @@
 
   document.addEventListener('click',async e=>{
     const action=e.target.closest('[data-feature-action]')?.dataset.featureAction;
-    const target=e.target.closest('[data-feature-vote],[data-feature-pin],[data-feature-report-post],[data-feature-use-draft],[data-feature-delete-draft],[data-feature-cancel-schedule],[data-feature-open-list],[data-feature-delete-list],[data-feature-remove-member],[data-feature-unblock],[data-feature-unmute],[data-feature-close],[data-feature-likes],[data-feature-reposts],[data-feature-profile-tab],[data-follow-request-accept],[data-follow-request-reject],[data-feature-message-reply],[data-feature-message-reaction],[data-feature-message-delete],[data-feature-clear-reply],[data-feature-conversation-mute],a[href^="#/hashtag/"]');
+    const target=e.target.closest('[data-feature-vote],[data-feature-pin],[data-feature-report-post],[data-feature-use-draft],[data-feature-delete-draft],[data-feature-cancel-schedule],[data-feature-open-list],[data-feature-delete-list],[data-feature-remove-member],[data-feature-unblock],[data-feature-unmute],[data-feature-close],[data-feature-likes],[data-feature-reposts],[data-feature-profile-tab],[data-follow-request-accept],[data-follow-request-reject],[data-feature-message-reply],[data-feature-message-reaction],[data-feature-message-delete],[data-feature-clear-reply],[data-feature-conversation-mute],[data-feature-unmute-conversation],a[href^="#/hashtag/"]');
     if(!action&&!target)return;
     try{
       if(action==='menu'){featureMenu();return;}
@@ -271,6 +276,7 @@
       if(action==='schedule'){await scheduleDialog();return;}
       if(action==='lists'){await listsDialog();return;}
       if(action==='moderation'){await moderationDialog();return;}
+      if(action==='muted-conversations'){await mutedConversationsDialog();return;}
       if(action==='requests'){await followRequestsDialog();return;}
       if(action==='settings'){await settingsDialog();return;}
       if(action==='export'){location.href='/api/features/export';return;}
@@ -282,7 +288,8 @@
       if(target.hasAttribute('data-feature-message-reply')){
         const bubble=target.closest('.bub[data-message-id]');
         const bodyNode=bubble?.childNodes[1];
-        dmReply={id:target.dataset.featureMessageReply,text:(bodyNode?.textContent||'Mensagem').trim()};
+        const textNodes=Array.from(bubble?.childNodes||[]).filter(node=>node.nodeType===Node.TEXT_NODE).map(node=>node.textContent).join('').trim();
+        dmReply={id:target.dataset.featureMessageReply,text:(textNodes||'Mensagem').trim()};
         decorateChatMessages();$('#mt')?.focus();return;
       }
       if(target.hasAttribute('data-feature-clear-reply')){dmReply=null;decorateChatMessages();return;}
@@ -296,6 +303,7 @@
         if(!confirm('Apagar esta mensagem?'))return;
         await coreApi('/dm/'+encodeURIComponent(handle)+'/'+id,'DELETE');const box=$('#msgs');if(box)box.dataset.check='';return;
       }
+      if(target.hasAttribute('data-feature-unmute-conversation')){await api('/conversations/'+encodeURIComponent(target.dataset.featureUnmuteConversation)+'/mute','DELETE');await mutedConversationsDialog();return;}
       if(target.hasAttribute('data-feature-conversation-mute')){
         const handle=$('.send')?.dataset.h;if(!handle)return;
         await api('/conversations/'+encodeURIComponent(handle)+'/mute','POST',{});
