@@ -50,7 +50,7 @@ async function api(url, method = 'GET', body) {
 let me = null, homeTab = 'all', timer = null, notificationTimer = null, viewVersion = 0, suggestionVersion = 0, suggestionsLoaded = false, postBack = '#/home', detailSort = 'relevant', feedCursor = null, feedBusy = false, feedObserver = null;
 let mentionRequest = 0, mentionLookupTimer = null, mentionUI = { field: null, menu: null, items: [], index: 0, start: 0, end: 0 };
 const profileCache = new Map(), profileRequests = new Map();
-let postImageData = null, editPostImageState = { changed: false, data: null };
+let postImageData = null, postImagesData = [], editPostImageState = { changed: false, data: null };
 const cur = () => me.accounts.find((a) => a.id === me.active);
 
 function hideMentionMenu() {
@@ -252,7 +252,7 @@ const postH = (p) => `<article class="post post-clickable" data-post-id="${p.id}
   </div></div></article>`;
 const postsH = (l, msg) => l.length ? l.map(postH).join('') : `<div class="empty">${msg}</div>`;
 
-async function encodePostImage(file) {
+async function encodePostImage(file, maxLength = 2800000) {
   if (!file || !['image/jpeg','image/png','image/webp'].includes(file.type)) throw Error('Escolha uma imagem JPG, PNG ou WebP.');
   if (file.size > 12 * 1024 * 1024) throw Error('A imagem original deve ter até 12 MB.');
   const source = await new Promise((resolve,reject) => {
@@ -279,9 +279,9 @@ async function encodePostImage(file) {
   for (const quality of [.84,.78,.72,.66,.60]) {
     data = canvas.toDataURL('image/webp',quality);
     if (!data.startsWith('data:image/webp;base64,')) throw Error('Este navegador não conseguiu converter a imagem.');
-    if (data.length <= 2800000) break;
+    if (data.length <= maxLength) break;
   }
-  if (data.length > 2800000) throw Error('A imagem ficou muito grande mesmo após a compressão. Escolha outra imagem.');
+  if (data.length > maxLength) throw Error('A imagem ficou muito grande mesmo após a compressão. Escolha outra imagem.');
   return data;
 }
 
@@ -291,7 +291,7 @@ async function applyPostImage(file, form = $('.composer')) {
   try {
     const data = await encodePostImage(file);
     if (form && !form.isConnected) return;
-    postImageData = data;
+    postImageData = data; postImagesData = [data];
     const preview = $('#post-image-preview'), image = $('#post-image-preview-img'), err = form?.querySelector('.err');
     if (image) image.src = data;
     if (preview) preview.hidden = false;
@@ -301,6 +301,24 @@ async function applyPostImage(file, form = $('.composer')) {
   } finally {
     if (submit?.isConnected) submit.disabled = false;
   }
+}
+async function applyPostImages(files, form = $('.composer')) {
+  const selected=Array.from(files||[]);
+  if(!selected.length)return;
+  if(selected.length>4)throw Error('É possível anexar até 4 imagens por publicação.');
+  const submit=form?.querySelector('.composer-submit');if(submit)submit.disabled=true;
+  try{
+    const images=[];
+    for(const file of selected)images.push(await encodePostImage(file,900000));
+    if(images.reduce((sum,value)=>sum+value.length,0)>3800000)throw Error('O conjunto de imagens ficou muito grande. Escolha arquivos menores.');
+    if(form&&!form.isConnected)return;
+    postImagesData=images;postImageData=images.length===1?images[0]:null;
+    const preview=$('#post-image-preview'),image=$('#post-image-preview-img'),count=$('#post-image-count'),err=form?.querySelector('.err');
+    if(image)image.src=images[0];
+    if(count)count.textContent=images.length>1?images.length+' imagens selecionadas':'1 imagem selecionada';
+    if(preview)preview.hidden=false;
+    if(err)err.textContent='';
+  }finally{if(submit?.isConnected)submit.disabled=false;}
 }
 async function fileFromClipboardDataUrl(value) {
   let blob = null;
@@ -378,7 +396,7 @@ async function loadFeedPage(append = false, version = viewVersion) {
 }
 async function home(_arg, version = viewVersion) {
   const view = $('#view'); if (!view || version !== viewVersion) return;
-  feedCursor = null; feedBusy = false; postImageData = null;
+  feedCursor = null; feedBusy = false; postImageData = null; postImagesData = [];
   view.innerHTML = `<div class="top"><h1>Início</h1><div class="tabs" role="tablist">
     <button role="tab" data-tab="all" aria-selected="${homeTab === 'all'}">Para você</button>
     <button role="tab" data-tab="following" aria-selected="${homeTab === 'following'}">Seguindo</button></div></div>
@@ -386,14 +404,14 @@ async function home(_arg, version = viewVersion) {
       <label class="sr" style="position:absolute;left:-9999px" for="pt">O que está acontecendo?</label>
       <div class="mention-wrap"><textarea id="pt" name="body" maxlength="280" placeholder="O que está acontecendo?" aria-autocomplete="list"></textarea><div class="mention-menu" id="mention-suggestions" role="listbox" aria-label="Contas para mencionar" hidden></div></div>
       <div id="post-image-preview" class="post-image-preview" hidden>
-        <img id="post-image-preview-img" tabindex="0" alt="Prévia da imagem que será publicada">
+        <img id="post-image-preview-img" tabindex="0" alt="Prévia das imagens que serão publicadas"><span id="post-image-count"></span>
         <button type="button" class="post-image-remove" data-remove-post-image aria-label="Remover imagem">Remover</button>
       </div>
       <div class="err" role="alert"></div>
       <div class="bar">
         <div class="composer-tools">
           <label class="composer-image-button" for="post-image-file" title="Adicionar imagem" aria-label="Adicionar imagem">${ic('image')}</label>
-          <input id="post-image-file" class="file-input" type="file" accept="image/jpeg,image/png,image/webp">
+          <input id="post-image-file" class="file-input" type="file" multiple accept="image/jpeg,image/png,image/webp">
           <span class="mu" id="cnt">280</span>
         </div>
         <button class="btn composer-submit" type="submit">Postar</button>
@@ -827,7 +845,7 @@ const refreshMe = async (j) => { me = j || await api('/api/me'); shell(); route(
 const forms = {
   login: async (d) => refreshMe((await api('/api/auth/login', 'POST', d), null)),
   register: async (d) => refreshMe((await api('/api/auth/register', 'POST', d), null)),
-  post: async (d, f) => { const p = await api('/api/posts', 'POST', {body:d.body,image:postImageData}); if (!f.isConnected) return; f.reset(); postImageData = null; const preview = $('#post-image-preview'), previewImage = $('#post-image-preview-img'); if (preview) preview.hidden = true; if (previewImage) previewImage.removeAttribute('src'); const counter = $('#cnt'), list = $('#list'); if (counter) counter.textContent = 280; if (list?.isConnected) { list.insertAdjacentHTML('afterbegin', postH(p)); list.querySelector('.empty')?.remove(); } },
+  post: async (d, f) => { const p = await api('/api/posts', 'POST', {body:d.body,images:postImagesData}); if (!f.isConnected) return; f.reset(); postImageData = null; postImagesData = []; const preview = $('#post-image-preview'), previewImage = $('#post-image-preview-img'), count=$('#post-image-count'); if (preview) preview.hidden = true; if (previewImage) previewImage.removeAttribute('src'); if(count)count.textContent=''; const counter = $('#cnt'), list = $('#list'); if (counter) counter.textContent = 280; if (list?.isConnected) { list.insertAdjacentHTML('afterbegin', postH(p)); list.querySelector('.empty')?.remove(); } },
   newacc: async (d) => { dlg.close(); location.hash = '#/home'; await refreshMe(await api('/api/accounts', 'POST', d)); },
   edit: async (d) => {
     await api('/api/accounts/me', 'PATCH', d);
@@ -945,10 +963,10 @@ document.addEventListener('change', async (e) => {
   const editImageInput=e.target.closest('[data-edit-post-image]');
   if(editImageInput&&editImageInput.files?.[0]){try{const data=await encodePostImage(editImageInput.files[0]);editPostImageState={changed:true,data};const wrap=dlg.querySelector('.edit-post-image-wrap');if(wrap)wrap.innerHTML=`<img class="edit-post-image" src="${data}" alt="Prévia da nova imagem"><button type="button" class="btn ghost" data-edit-post-remove-image>Remover imagem</button>`;}catch(error){alert(error.message)}finally{editImageInput.value=''}return;}
   const input = e.target;
-  if (input.id === 'post-image-file' && input.files?.[0]) {
-    try { await applyPostImage(input.files[0], input.closest('form')); }
+  if (input.id === 'post-image-file' && input.files?.length) {
+    try { await applyPostImages(input.files, input.closest('form')); }
     catch (error) {
-      postImageData = null;
+      postImageData = null; postImagesData = [];
       input.value = '';
       const preview = $('#post-image-preview'), image = $('#post-image-preview-img');
       if (preview) preview.hidden = true;
@@ -1167,3 +1185,10 @@ document.addEventListener('keydown', (e) => {
 document.addEventListener('visibilitychange', () => { if (!document.hidden && me) refreshNotificationBadge(); });
 window.addEventListener('hashchange', route);
 (async () => { try { me = await api('/api/me'); shell(); route(); } catch { authScreen(); } })();
+
+document.addEventListener('click',event=>{
+  if(!event.target.closest('[data-remove-post-image]'))return;
+  postImageData=null;postImagesData=[];
+  const preview=$('#post-image-preview'),image=$('#post-image-preview-img'),count=$('#post-image-count'),input=$('#post-image-file');
+  if(preview)preview.hidden=true;if(image)image.removeAttribute('src');if(count)count.textContent='';if(input)input.value='';
+});
