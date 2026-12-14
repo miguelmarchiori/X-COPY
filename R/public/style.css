@@ -806,3 +806,13 @@ button.requested{border-color:var(--profile-accent,#1d9bf0)!important;color:var(
 .post-sensitive-hidden .post-gallery{position:relative}
 .post-sensitive-hidden .post-gallery:after{content:'Conteúdo sensível';position:absolute;inset:0;display:grid;place-items:center;color:#fff;font-weight:700;text-shadow:0 1px 4px #000}
 @media(max-width:640px){.post-metadata-row{grid-template-columns:1fr}.post-sensitive-field{padding-bottom:0}}
+
+
+/* Efficient, paginated direct-message history */
+.dm-load-older{align-self:center;display:block;margin:4px auto 12px;padding:8px 13px;border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--mu);font-size:12px;font-weight:650;cursor:pointer}
+.dm-load-older:hover{background:var(--hover);color:var(--tx)}
+.dm-load-older:disabled{opacity:.55;cursor:wait}
+.dm-status{white-space:nowrap}
+.dm-attachment{display:block;max-width:min(300px,65vw);max-height:300px;object-fit:contain;border-radius:12px;margin-top:7px}
+.msgs{overscroll-behavior:contain;overflow-anchor:auto}
+.bub{contain:layout style;content-visibility:auto;contain-intrinsic-size:auto 54px}
