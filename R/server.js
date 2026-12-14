@@ -100,7 +100,7 @@ app.patch('/api/accounts/me',auth,async(req,res)=>{
   }
   if(profileTheme&&!/^#[0-9a-fA-F]{6}$/.test(profileTheme))return fail(res,400,'A cor do perfil deve ser hexadecimal (#RRGGBB)');
   const next={name:n,bio:b,location:location||null,website,birth_date:normalizedBirth,profile_theme:profileTheme||null};
-  const columns=['name','bio','location','website','birth_date','profile_theme'];
+  const columns=['name','bio','location','website','profile_theme'];
   for(const field of columns){
     const oldValue=current[field]===null||current[field]===undefined?'':String(current[field]).slice(0,500);
     const newValue=next[field]===null||next[field]===undefined?'':String(next[field]).slice(0,500);
