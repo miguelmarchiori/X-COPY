@@ -41,7 +41,7 @@
   async function featureMenu(){
     let adminButton='';
     try{const status=await api('/admin/status');if(status.is_admin)adminButton='<button data-feature-action="admin">Administração</button>';}catch{}
-    open('Ferramentas do R','<div class="feature-tool-grid feature-modal-tools"><button data-feature-action="for-you">Para você</button><button data-feature-action="poll">Criar enquete</button><button data-feature-action="drafts">Rascunhos</button><button data-feature-action="schedule">Agendar post</button><button data-feature-action="lists">Listas</button><button data-feature-action="communities">Comunidades</button><button data-feature-action="moderation">Bloqueios e silenciados</button><button data-feature-action="requests">Solicitações</button><button data-feature-action="settings">Configurações</button><button data-feature-action="export">Exportar meus dados</button><button data-feature-action="muted-conversations">Conversas silenciadas</button>'+adminButton+'</div><p class="feature-note">Recursos sociais e opções da conta.</p>');
+    open('Ferramentas do R','<div class="feature-tool-grid feature-modal-tools"><button data-feature-action="for-you">Para você</button><button data-feature-action="poll">Criar enquete</button><button data-feature-action="drafts">Rascunhos</button><button data-feature-action="schedule">Agendar post</button><button data-feature-action="lists">Listas</button><button data-feature-action="communities">Comunidades</button><button data-feature-action="moderation">Bloqueios e silenciados</button><button data-feature-action="requests">Solicitações</button><button data-feature-action="settings">Configurações</button><button data-feature-action="2fa">Autenticação em duas etapas</button><button data-feature-action="export">Exportar meus dados</button><button data-feature-action="muted-conversations">Conversas silenciadas</button>'+adminButton+'</div><p class="feature-note">Recursos sociais e opções da conta.</p>');
   }
   function toolsPanel(){
     const right=$('#right');if(!right||$('#r-feature-tools'))return;
@@ -96,6 +96,24 @@
     const [blocks,mutes]=await Promise.all([api('/blocks'),api('/mutes')]);
     const make=(title,kind,items)=>'<h3>'+title+'</h3><div class="feature-items">'+(items.length?items.map(x=>'<article class="feature-item"><b>'+esc(x.name)+'</b><small>@'+esc(x.handle)+'</small><div><button data-feature-un'+kind+'="'+esc(x.handle)+'">Desfazer</button></div></article>'):'<p class="mu">Nenhuma conta nesta lista.</p>')+'</div>';
     open('Contas silenciadas e bloqueadas','<form data-feature-form="relation">'+input('handle','Adicionar conta','@usuario')+'<label class="feature-field"><span>Ação</span><select name="kind"><option value="mute">Silenciar</option><option value="block">Bloquear</option></select></label>'+submit('Aplicar')+'</form><div class="feature-separator"></div>'+make('Bloqueados','block',blocks.items)+make('Silenciados','mute',mutes.items));
+  }
+  async function twoFactorFlow(){
+    const status=await coreApi('/auth/2fa/status');
+    if(status.enabled){
+      const password=prompt('Senha atual para desativar a autenticação em duas etapas:');
+      if(!password)return;
+      const code=prompt('Código de 6 dígitos do aplicativo autenticador:');
+      if(!code)return;
+      await coreApi('/auth/2fa/disable','POST',{password,code});
+      alert('Autenticação em duas etapas desativada.');
+      return;
+    }
+    const setup=await coreApi('/auth/2fa/setup','POST',{});
+    alert('Adicione esta chave ao seu aplicativo autenticador (TOTP):\n\n'+setup.secret+'\n\nGuarde-a com segurança.');
+    const code=prompt('Informe o código de 6 dígitos gerado pelo aplicativo para confirmar:');
+    if(!code)return;
+    await coreApi('/auth/2fa/enable','POST',{code});
+    alert('Autenticação em duas etapas ativada. No próximo login será exigido o código do aplicativo.');
   }
   async function settingsDialog(){
     const s=await api('/settings');
@@ -370,6 +388,7 @@
       if(action==='muted-conversations'){await mutedConversationsDialog();return;}
       if(action==='requests'){await followRequestsDialog();return;}
       if(action==='settings'){await settingsDialog();return;}
+      if(action==='2fa'){await twoFactorFlow();return;}
       if(action==='export'){location.href='/api/features/export';return;}
       if(action==='save-draft'){
         const body=$('#pt')?.value?.trim()||'';if(!body)throw Error('Escreva algo no campo do post antes de salvar.');
