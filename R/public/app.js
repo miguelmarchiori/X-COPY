@@ -693,35 +693,98 @@ async function messages(handle, version = viewVersion) {
     '<h2 class="dm-section-title">Mensagens diretas</h2>'+(directRows||'<div class="empty">Nenhuma conversa ainda. Abra uma pelo @usuário.</div>');
 }
 async function chat(handle, version = viewVersion) {
-  const draw = async (first) => {
-    const { with: o, messages: ms } = await api('/api/dm/' + encodeURIComponent(handle));
-    const view = $('#view'); if (version !== viewVersion || !view?.isConnected) return;
-    const signature=ms.map(m=>[m.id,m.read_at||'',m.deleted_at||'',JSON.stringify(m.reactions||[])].join(':')).join('|');
-    const box=$('#msgs'); if(!first&&box&&box.dataset.check===signature)return;
-    const keep=$('#mt')?.value||'';
-    const online=o.is_online?'<span class="dm-online">· Online</span>':'<span class="mu">· Offline</span>';
-    const messagesHtml=ms.length?ms.map(m=>{
-      const reply=m.reply_to_body?'<div class="dm-reply-context">Respondendo: '+esc(m.reply_to_body)+'</div>':'';
-      const body=m.deleted_at?'<i>Mensagem apagada</i>':esc(m.body);
-      const attachment=m.attachment_url&&!m.deleted_at?'<img class="dm-attachment" src="'+esc(m.attachment_url)+'" alt="Imagem enviada">':'';
-      const reactions=(m.reactions||[]).length?'<div class="dm-reactions">'+m.reactions.map(x=>'<span>'+esc(x.emoji)+'</span>').join('')+'</div>':'';
-      const receipt=m.mine?(m.read_at?' · Visto':' · Enviado'):'';
-      return '<div class="bub '+(m.mine?'me':'')+'" data-message-id="'+m.id+'">'+reply+body+attachment+reactions+'<small>'+ago(m.created_at)+receipt+'</small></div>';
-    }).join(''):'<div class="empty">Diga olá 👋</div>';
-    view.innerHTML = `${head(`${esc(o.name)} <span class="mu" style="font-size:15px;font-weight:400">@${esc(o.handle)}</span> ${online}`, '#/messages')}
-      <div class="chat"><div class="msgs" id="msgs" data-check="${esc(signature)}" aria-live="polite">${messagesHtml}</div>
-      <form class="send" data-form="send" data-h="${esc(o.handle)}">
-        <div id="dm-reply-preview" hidden></div>
-        <input type="hidden" name="replyToId" id="dm-reply-id">
-        <label class="dm-attachment-pick" title="Anexar imagem">＋<input type="file" name="attachmentFile" accept="image/png,image/jpeg,image/webp" hidden></label>
-        <label style="position:absolute;left:-9999px" for="mt">Mensagem</label>
-        <input class="input" id="mt" name="body" maxlength="1000" autocomplete="off" placeholder="Escreva uma mensagem" value="${esc(keep)}">
-        <button class="btn" aria-label="Enviar">${ic('send')}</button></form></div>`;
-    const m=$('#msgs');if(m)m.scrollTop=m.scrollHeight;
-    if((first||keep)&&$('#mt'))$('#mt').focus();
+  const view=$('#view');
+  if(!view||version!==viewVersion)return;
+
+  const renderMessage=(message)=>{
+    const reply=message.reply_to_body?'<div class="dm-reply-context">Respondendo: '+esc(message.reply_to_body)+'</div>':'';
+    const body=message.deleted_at?'<i>Mensagem apagada</i>':esc(message.body||'');
+    const attachment=message.has_attachment&&!message.deleted_at
+      ?'<img class="dm-attachment" loading="lazy" decoding="async" src="/api/dm/'+encodeURIComponent(handle)+'/'+message.id+'/image" alt="Imagem enviada">'
+      :'';
+    const reactions=(message.reactions||[]).length
+      ?'<div class="dm-reactions">'+message.reactions.map(item=>'<span>'+esc(item.emoji)+'</span>').join('')+'</div>'
+      :'';
+    const status=message.mine?'<span class="dm-status" data-message-status>'+(message.read_at?' · Visto':' · Enviado')+'</span>':'';
+    return '<div class="bub '+(message.mine?'me':'')+'" data-message-id="'+message.id+'">'+reply+body+attachment+reactions+'<small><span>'+ago(message.created_at)+'</span>'+status+'</small></div>';
   };
-  await draw(true);
-  if(version===viewVersion)timer=setInterval(()=>draw(false).catch(()=>{}),5000);
+
+  const initial=await api('/api/dm/'+encodeURIComponent(handle)+'?limit=50');
+  if(version!==viewVersion||!view.isConnected)return;
+  let cursor=String(initial.latest_id||0);
+  let oldest=String(initial.oldest_id||0);
+  let hasMore=!!initial.has_more;
+  let polling=false,loadingOlder=false;
+  const online=initial.with.is_online?'<span class="dm-online" id="dm-presence">· Online</span>':'<span class="mu" id="dm-presence">· Offline</span>';
+  const historyButton=hasMore?'<button type="button" class="dm-load-older" id="dm-load-older">Carregar mensagens anteriores</button>':'';
+  const html=initial.messages.length?initial.messages.map(renderMessage).join(''):'<div class="empty">Diga olá 👋</div>';
+  const keep=$('#mt')?.value||'';
+  view.innerHTML=head(esc(initial.with.name)+' <span class="mu" style="font-size:15px;font-weight:400">@'+esc(initial.with.handle)+'</span> '+online,'#/messages')+
+    '<div class="chat"><div class="msgs" id="msgs" aria-live="polite">'+historyButton+html+'</div>'+
+    '<form class="send" data-form="send" data-h="'+esc(initial.with.handle)+'">'+
+    '<div id="dm-reply-preview" hidden></div><input type="hidden" name="replyToId" id="dm-reply-id">'+
+    '<label class="dm-attachment-pick" title="Anexar imagem">＋<input type="file" name="attachmentFile" accept="image/png,image/jpeg,image/webp" hidden></label>'+
+    '<label style="position:absolute;left:-9999px" for="mt">Mensagem</label>'+
+    '<input class="input" id="mt" name="body" maxlength="1000" autocomplete="off" placeholder="Escreva uma mensagem" value="'+esc(keep)+'">'+
+    '<button class="btn" aria-label="Enviar">'+ic('send')+'</button></form></div>';
+
+  const box=$('#msgs');
+  if(box)box.scrollTop=box.scrollHeight;
+  if((!keep||keep.length===0)&&$('#mt'))$('#mt').focus();
+
+  const olderButton=$('#dm-load-older');
+  if(olderButton){
+    olderButton.addEventListener('click',async()=>{
+      if(loadingOlder||!hasMore||!oldest)return;
+      loadingOlder=true;olderButton.disabled=true;olderButton.textContent='Carregando…';
+      try{
+        const before=await api('/api/dm/'+encodeURIComponent(handle)+'?before='+encodeURIComponent(oldest)+'&limit=50');
+        if(version!==viewVersion||!box?.isConnected)return;
+        const oldHeight=box.scrollHeight;
+        const oldHtml=before.messages.map(renderMessage).join('');
+        olderButton.insertAdjacentHTML('afterend',oldHtml);
+        oldest=String(before.oldest_id||oldest);hasMore=!!before.has_more;
+        if(!hasMore)olderButton.remove();
+        else{olderButton.disabled=false;olderButton.textContent='Carregar mensagens anteriores';}
+        box.scrollTop=box.scrollHeight-oldHeight;
+      }catch(error){olderButton.textContent='Tentar novamente';olderButton.disabled=false;}
+      finally{loadingOlder=false;}
+    });
+  }
+
+  const poll=async()=>{
+    if(polling||document.hidden||version!==viewVersion||!$('#msgs')?.isConnected)return;
+    polling=true;
+    try{
+      const update=await api('/api/dm/'+encodeURIComponent(handle)+'?since='+encodeURIComponent(cursor)+'&limit=50');
+      if(version!==viewVersion||!$('#msgs')?.isConnected)return;
+      const current=$('#msgs');
+      const nearBottom=current.scrollHeight-current.scrollTop-current.clientHeight<90;
+      const empty=current.querySelector('.empty');
+      if(update.messages.length){
+        empty?.remove();
+        current.insertAdjacentHTML('beforeend',update.messages.map(renderMessage).join(''));
+        cursor=String(update.latest_id||cursor);
+        if(nearBottom)current.scrollTop=current.scrollHeight;
+        const bubbles=$$('.bub[data-message-id]',current);
+        while(bubbles.length>150)bubbles.shift().remove();
+      }else if(update.latest_id&&Number(update.latest_id)>Number(cursor)){
+        cursor=String(update.latest_id);
+      }
+      const readUpTo=Number(update.read_up_to_id||0);
+      if(readUpTo){
+        $$('.bub.me[data-message-id]',current).forEach(bubble=>{
+          if(Number(bubble.dataset.messageId)<=readUpTo){
+            const status=$('[data-message-status]',bubble);
+            if(status)status.textContent=' · Visto';
+          }
+        });
+      }
+      const presence=$('#dm-presence');
+      if(presence){presence.textContent=update.with.is_online?'· Online':'· Offline';presence.classList.toggle('dm-online',!!update.with.is_online);presence.classList.toggle('mu',!update.with.is_online);}
+    }catch{}finally{polling=false;}
+  };
+  if(version===viewVersion)timer=setInterval(poll,8000);
 }
 
 async function forYou(_arg,version=viewVersion){
@@ -735,19 +798,58 @@ async function forYou(_arg,version=viewVersion){
   }catch(error){if(version===viewVersion&&view.isConnected)view.innerHTML=head('Para você')+'<div class="empty">'+esc(error.message)+'</div>';}
 }
 async function groupChat(id,version=viewVersion){
-  const draw=async(first)=>{
-    const data=await api('/api/groups/'+encodeURIComponent(id));
-    const view=$('#view');if(version!==viewVersion||!view?.isConnected)return;
-    const signature=data.messages.map(m=>m.id+':'+(m.deleted_at||'')+':'+JSON.stringify(m.reactions||[])).join('|');
-    const current=$('#group-msgs');if(!first&&current&&current.dataset.check===signature)return;
-    const html=data.messages.map(m=>'<div class="bub '+(m.mine?'me':'')+'" data-message-id="'+m.id+'">'+(m.mine?'':'<b class="group-sender">'+esc(m.name)+'</b>')+(m.deleted_at?'<i>Mensagem apagada</i>':esc(m.body))+(m.attachment_url&&!m.deleted_at?'<img class="dm-attachment" src="'+esc(m.attachment_url)+'" alt="Imagem enviada">':'')+'<small>'+ago(m.created_at)+'</small></div>').join('');
-    view.innerHTML=head(esc(data.group.name)+' <span class="mu group-members-label">'+data.members.length+' participantes</span>','#/messages')+
-      '<div class="chat group-chat" data-group-id="'+esc(id)+'"><div class="msgs" id="group-msgs" data-check="'+esc(signature)+'" aria-live="polite">'+(html||'<div class="empty">Comece a conversa.</div>')+'</div>'+
-      '<form class="send group-send" data-form="group-send" data-group="'+esc(id)+'"><label class="dm-attachment-pick">＋<input type="file" name="attachmentFile" accept="image/png,image/jpeg,image/webp" hidden></label><input class="input" name="body" maxlength="1000" autocomplete="off" placeholder="Mensagem para o grupo"><button class="btn" aria-label="Enviar">'+ic('send')+'</button></form></div>';
-    const box=$('#group-msgs');if(box)box.scrollTop=box.scrollHeight;
+  const view=$('#view');if(!view||version!==viewVersion)return;
+  const renderMessage=(m)=>{
+    const body=m.deleted_at?'<i>Mensagem apagada</i>':esc(m.body||'');
+    const attachment=m.has_attachment&&!m.deleted_at?'<img class="dm-attachment" loading="lazy" decoding="async" src="/api/groups/'+encodeURIComponent(id)+'/messages/'+m.id+'/image" alt="Imagem enviada">':'';
+    const reactions=(m.reactions||[]).length?'<div class="dm-reactions">'+m.reactions.map(x=>'<span>'+esc(x.emoji)+'</span>').join('')+'</div>':'';
+    return '<div class="bub '+(m.mine?'me':'')+'" data-message-id="'+m.id+'">'+(m.mine?'':'<b class="group-sender">'+esc(m.name)+'</b>')+body+attachment+reactions+'<small>'+ago(m.created_at)+'</small></div>';
   };
-  await draw(true);if(version===viewVersion)timer=setInterval(()=>draw(false).catch(()=>{}),5000);
+  const initial=await api('/api/groups/'+encodeURIComponent(id)+'?limit=50');
+  if(version!==viewVersion||!view.isConnected)return;
+  let cursor=String(initial.latest_id||0),oldest=String(initial.oldest_id||0),hasMore=!!initial.has_more;
+  let polling=false,loadingOlder=false;
+  const title=initial.group.name+' <span class="mu group-members-label">'+initial.members.length+' participantes</span>';
+  const historyButton=hasMore?'<button type="button" class="dm-load-older" id="group-load-older">Carregar mensagens anteriores</button>':'';
+  const html=initial.messages.map(renderMessage).join('');
+  view.innerHTML=head(title,'#/messages')+
+    '<div class="chat group-chat" data-group-id="'+esc(id)+'"><div class="msgs" id="group-msgs" aria-live="polite">'+historyButton+(html||'<div class="empty">Comece a conversa.</div>')+'</div>'+
+    '<form class="send group-send" data-form="group-send" data-group="'+esc(id)+'"><label class="dm-attachment-pick">＋<input type="file" name="attachmentFile" accept="image/png,image/jpeg,image/webp" hidden></label><input class="input" name="body" maxlength="1000" autocomplete="off" placeholder="Mensagem para o grupo"><button class="btn" aria-label="Enviar">'+ic('send')+'</button></form></div>';
+  const box=$('#group-msgs');if(box)box.scrollTop=box.scrollHeight;
+  const older=$('#group-load-older');
+  if(older)older.addEventListener('click',async()=>{
+    if(loadingOlder||!hasMore||!oldest)return;
+    loadingOlder=true;older.disabled=true;older.textContent='Carregando…';
+    try{
+      const result=await api('/api/groups/'+encodeURIComponent(id)+'?before='+encodeURIComponent(oldest)+'&limit=50');
+      if(version!==viewVersion||!box?.isConnected)return;
+      const oldHeight=box.scrollHeight;
+      older.insertAdjacentHTML('afterend',result.messages.map(renderMessage).join(''));
+      oldest=String(result.oldest_id||oldest);hasMore=!!result.has_more;
+      if(!hasMore)older.remove();else{older.disabled=false;older.textContent='Carregar mensagens anteriores';}
+      box.scrollTop=box.scrollHeight-oldHeight;
+    }catch{older.disabled=false;older.textContent='Tentar novamente';}
+    finally{loadingOlder=false;}
+  });
+  const poll=async()=>{
+    if(polling||document.hidden||version!==viewVersion||!$('#group-msgs')?.isConnected)return;
+    polling=true;
+    try{
+      const update=await api('/api/groups/'+encodeURIComponent(id)+'?since='+encodeURIComponent(cursor)+'&limit=50');
+      if(version!==viewVersion||!$('#group-msgs')?.isConnected)return;
+      const current=$('#group-msgs'),nearBottom=current.scrollHeight-current.scrollTop-current.clientHeight<90;
+      current.querySelector('.empty')?.remove();
+      if(update.messages.length){
+        current.insertAdjacentHTML('beforeend',update.messages.map(renderMessage).join(''));
+        if(nearBottom)current.scrollTop=current.scrollHeight;
+        const bubbles=$$('.bub[data-message-id]',current);while(bubbles.length>150)bubbles.shift().remove();
+      }
+      cursor=String(update.latest_id||cursor);
+    }catch{}finally{polling=false;}
+  };
+  if(version===viewVersion)timer=setInterval(poll,8000);
 }
+
 async function showComments(id) {
   const comments = await api(`/api/posts/${id}/comments`);
   const post = document.querySelector(`[data-comment="${id}"]`)?.closest('.post');
@@ -883,19 +985,16 @@ const forms = {
     await refreshMe();
   },
   dmgroup: async (d) => { const handles=String(d.handles||'').split(/[\s,;]+/).map(x=>x.replace(/^@/,'')).filter(Boolean);const group=await api('/api/groups','POST',{name:d.name,handles});location.hash='#/group/'+group.id; },
-  'group-send': async (d,f) => { const file=f.querySelector('[name="attachmentFile"]')?.files?.[0];if(file){if(!/^image\/(png|jpeg|webp)$/.test(file.type)||file.size>2300000)throw Error('Use PNG, JPG ou WebP de até 2,3 MB.');d.attachment=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result||''));reader.onerror=()=>reject(Error('Falha ao ler imagem.'));reader.readAsDataURL(file);});}delete d.attachmentFile;await api('/api/groups/'+f.dataset.group+'/messages','POST',d);if(f.isConnected){f.reset();const box=$('#group-msgs');if(box)box.dataset.check='';clearInterval(timer);await groupChat(f.dataset.group,viewVersion);} },
+  'group-send': async (d,f) => { const file=f.querySelector('[name="attachmentFile"]')?.files?.[0];if(file)d.attachment=await encodePostImage(file,900000);delete d.attachmentFile;await api('/api/groups/'+f.dataset.group+'/messages','POST',d);if(f.isConnected){f.reset();clearInterval(timer);await groupChat(f.dataset.group,viewVersion);} },
   dmgo: async (d, f) => { const h = d.handle.trim().replace(/^@/, '').toLowerCase(); await api('/api/dm/' + encodeURIComponent(h)); if (f.isConnected) location.hash = '#/messages/' + h; },
   send: async (d, f) => {
     const file=f.querySelector('[name="attachmentFile"]')?.files?.[0];
-    if(file){
-      if(!/^image\/(png|jpeg|webp)$/.test(file.type)||file.size>2300000)throw Error('Use uma imagem PNG, JPG ou WebP de até 2,3 MB.');
-      d.attachment=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result||''));reader.onerror=()=>reject(Error('Não foi possível ler a imagem.'));reader.readAsDataURL(file);});
-    }
+    if(file)d.attachment=await encodePostImage(file,900000);
     delete d.attachmentFile;
-    await api('/api/dm/' + f.dataset.h, 'POST', d);
+    await api('/api/dm/'+encodeURIComponent(f.dataset.h),'POST',d);
     window.dispatchEvent(new Event('r:dm-sent'));
     if(!f.isConnected)return;
-    f.reset();const m=$('#msgs');if(m)m.dataset.check='';clearInterval(timer);await chat(f.dataset.h,viewVersion);
+    f.reset();clearInterval(timer);await chat(f.dataset.h,viewVersion);
   },
   comment: async (d, f) => { const id = f.dataset.post; await api(`/api/posts/${id}/comments`, 'POST', d); refreshNotificationBadge(); if (f.isConnected) { const trigger = document.querySelector(`[data-comment="${id}"]`); if (trigger) { const count = trigger.querySelector('span'); if (count) count.textContent = String(Number(count.textContent || 0) + 1); } dlg.close(); await showComments(id); } },
   'detail-comment': async (d, f) => { const id = f.dataset.post; await api(`/api/posts/${id}/comments`, 'POST', d); refreshNotificationBadge(); if (f.isConnected) await postDetail(id, viewVersion); },
