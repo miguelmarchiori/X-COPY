@@ -78,7 +78,7 @@ module.exports = (app, auth, q, fail) => {
   });
   app.get('/api/features/pinned/:handle',auth,async(req,res)=>{
     const h=handle(req.params.handle);if(!validHandle(h))return fail(res,400,'Perfil inválido');
-    const post=(await q('SELECT p.id,p.body,(p.image_url IS NOT NULL) AS has_image,p.created_at,a.handle,a.name,a.color,a.avatar_url FROM pinned_posts pin JOIN posts p ON p.id=pin.post_id JOIN accounts a ON a.id=pin.account_id WHERE a.handle=$1',[h])).rows[0]||null;
+    const post=(await q('SELECT p.id,p.body,(p.image_url IS NOT NULL) AS has_image,p.created_at,a.handle,a.name,a.color,a.avatar_url FROM pinned_posts pin JOIN posts p ON p.id=pin.post_id JOIN accounts a ON a.id=pin.account_id WHERE a.handle=$1 AND (a.id=$2 OR NOT COALESCE((SELECT s.is_private FROM account_settings s WHERE s.account_id=a.id),false) OR EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=$2 AND f.followed_id=a.id))',[h,req.me.id])).rows[0]||null;
     res.json({post});
   });
 
@@ -138,7 +138,7 @@ module.exports = (app, auth, q, fail) => {
     if(from&&to&&from>to)return fail(res,400,'O período de datas é inválido');
     const pattern='%'+term.replace(/[%_]/g,'')+'%';
     const accountQuery=type==='posts'?Promise.resolve({rows:[]}):q("SELECT handle,name,color,bio,avatar_url FROM accounts WHERE (handle ILIKE $1 OR name ILIKE $1) AND NOT EXISTS(SELECT 1 FROM account_relations ar WHERE ar.account_id=$2 AND ar.target_id=accounts.id AND ar.kind IN ('block','mute')) ORDER BY name LIMIT 20",[pattern,req.me.id]);
-    const where="WHERE p.body ILIKE $2 AND ($3::date IS NULL OR p.created_at >= $3::date) AND ($4::date IS NULL OR p.created_at < ($4::date + INTERVAL '1 day')) AND ($5::text='all' OR ($5::text='image' AND p.image_url IS NOT NULL) OR ($5::text='text' AND p.image_url IS NULL)) AND NOT EXISTS(SELECT 1 FROM account_relations ar WHERE ar.account_id=$1 AND ar.target_id=p.account_id AND ar.kind IN ('block','mute'))";
+    const where="WHERE p.body ILIKE $2 AND ($3::date IS NULL OR p.created_at >= $3::date) AND ($4::date IS NULL OR p.created_at < ($4::date + INTERVAL '1 day')) AND ($5::text='all' OR ($5::text='image' AND p.image_url IS NOT NULL) OR ($5::text='text' AND p.image_url IS NULL)) AND (NOT COALESCE((SELECT s.is_private FROM account_settings s WHERE s.account_id=p.account_id),false) OR p.account_id=$1 OR EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=$1 AND f.followed_id=p.account_id)) AND NOT EXISTS(SELECT 1 FROM account_relations ar WHERE ar.account_id=$1 AND ar.target_id=p.account_id AND ar.kind IN ('block','mute'))";
     const postQuery=type==='people'?Promise.resolve([]):posts(req.me.id,where,[pattern,from||null,to||null,media]);
     const [accounts,postRows]=await Promise.all([accountQuery,postQuery]);
     res.set('Cache-Control','private, no-store');
@@ -147,9 +147,10 @@ module.exports = (app, auth, q, fail) => {
   app.get('/api/features/likes/:handle',auth,async(req,res)=>{
     const h=handle(req.params.handle);
     if(!validHandle(h))return fail(res,400,'Perfil inválido');
-    const account=(await q('SELECT id FROM accounts WHERE handle=$1',[h])).rows[0];
+    const account=(await q('SELECT id,COALESCE((SELECT is_private FROM account_settings WHERE account_id=accounts.id),false) is_private FROM accounts WHERE handle=$1',[h])).rows[0];
     if(!account)return fail(res,404,'Perfil não encontrado');
-    const rows=await posts(req.me.id,"WHERE p.id IN (SELECT post_id FROM likes WHERE account_id=$2) AND NOT EXISTS(SELECT 1 FROM account_relations ar WHERE ar.account_id=$1 AND ar.target_id=p.account_id AND ar.kind IN ('block','mute'))",[account.id]);
+    if(account.is_private&&String(account.id)!==String(req.me.id)&&!(await q('SELECT 1 FROM follows WHERE follower_id=$1 AND followed_id=$2',[req.me.id,account.id])).rowCount)return fail(res,403,'Esta conta é privada');
+    const rows=await posts(req.me.id,"WHERE p.id IN (SELECT post_id FROM likes WHERE account_id=$2) AND (NOT COALESCE((SELECT s.is_private FROM account_settings s WHERE s.account_id=p.account_id),false) OR p.account_id=$1 OR EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=$1 AND f.followed_id=p.account_id)) AND NOT EXISTS(SELECT 1 FROM account_relations ar WHERE ar.account_id=$1 AND ar.target_id=p.account_id AND ar.kind IN ('block','mute'))",[account.id]);
     res.set('Cache-Control','private, no-store');
     res.json({items:rows});
   });
@@ -159,7 +160,7 @@ module.exports = (app, auth, q, fail) => {
   });
   app.get('/api/features/hashtag/:tag',auth,async(req,res)=>{
     const tag=String(req.params.tag||'').toLowerCase().replace(/^#/,'');if(!/^[a-z0-9_]{2,30}$/.test(tag))return fail(res,400,'Hashtag inválida');
-    const r=await q("SELECT p.id,p.body,(p.image_url IS NOT NULL) AS has_image,p.created_at,a.handle,a.name,a.color,a.avatar_url FROM posts p JOIN accounts a ON a.id=p.account_id WHERE p.body ILIKE $1 ORDER BY p.created_at DESC,p.id DESC LIMIT 50",['%#'+tag+'%']);res.json({tag,items:r.rows});
+    const r=await q("SELECT p.id,p.body,(p.image_url IS NOT NULL) AS has_image,p.created_at,a.handle,a.name,a.color,a.avatar_url FROM posts p JOIN accounts a ON a.id=p.account_id WHERE p.body ILIKE $1 AND (NOT COALESCE((SELECT s.is_private FROM account_settings s WHERE s.account_id=p.account_id),false) OR p.account_id=$2 OR EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=$2 AND f.followed_id=p.account_id)) AND NOT EXISTS(SELECT 1 FROM account_relations ar WHERE ar.account_id=$2 AND ar.target_id=p.account_id AND ar.kind IN ('block','mute')) ORDER BY p.created_at DESC,p.id DESC LIMIT 50",['%#'+tag+'%',req.me.id]);res.json({tag,items:r.rows});
   });
 
   app.get('/api/features/settings',auth,async(req,res)=>{
