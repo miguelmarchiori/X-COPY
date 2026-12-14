@@ -105,6 +105,8 @@ async function feed(me,following=false,before=null,beforeId=null,beforeReposterI
       FROM posts p
       WHERE ($2::boolean=false OR p.account_id=$1
         OR EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=$1 AND f.followed_id=p.account_id))
+        AND NOT EXISTS(SELECT 1 FROM account_relations ar WHERE ar.account_id=$1 AND ar.target_id=p.account_id AND ar.kind IN ('block','mute'))
+        AND NOT EXISTS(SELECT 1 FROM account_relations ar WHERE ar.account_id=p.account_id AND ar.target_id=$1 AND ar.kind='block')
         AND ($3::timestamptz IS NULL OR (p.created_at,p.id,0::bigint)<($3::timestamptz,$4::bigint,$5::bigint))
       ORDER BY p.created_at DESC,p.id DESC
       LIMIT $6
@@ -120,6 +122,8 @@ async function feed(me,following=false,before=null,beforeId=null,beforeReposterI
         OR EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=$1 AND f.followed_id=p.account_id)
         OR r.account_id=$1
         OR EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=$1 AND f.followed_id=r.account_id))
+        AND NOT EXISTS(SELECT 1 FROM account_relations ar WHERE ar.account_id=$1 AND ar.target_id IN (p.account_id,r.account_id) AND ar.kind IN ('block','mute'))
+        AND NOT EXISTS(SELECT 1 FROM account_relations ar WHERE ar.account_id IN (p.account_id,r.account_id) AND ar.target_id=$1 AND ar.kind='block')
         AND ($3::timestamptz IS NULL OR (r.created_at,p.id,r.account_id)<($3::timestamptz,$4::bigint,$5::bigint))
       ORDER BY r.created_at DESC,p.id DESC,r.account_id DESC
       LIMIT $6
@@ -198,8 +202,8 @@ app.get('/api/mentions',auth,async(req,res)=>{
   res.set('Cache-Control','private, no-store');
   res.json({accounts});
 });
-app.get('/api/search',auth,async(req,res)=>{const t=String(req.query.q||'').trim().slice(0,80).replace(/^@/,'');if(!t)return res.json({accounts:[],posts:[]});const l='%'+t.replace(/[%_]/g,'')+'%';const [a,p]=await Promise.all([q('SELECT handle,name,color,bio,avatar_url FROM accounts WHERE handle ILIKE $1 OR name ILIKE $1 LIMIT 20',[l]),posts(req.me.id,'WHERE p.body ILIKE $2',[l])]);res.json({accounts:a.rows,posts:p})});
-app.get('/api/suggestions',auth,async(req,res)=>res.json((await q('SELECT handle,name,color,avatar_url FROM accounts WHERE id!=$1 AND user_id!=$2 AND id NOT IN (SELECT followed_id FROM follows WHERE follower_id=$1) ORDER BY id DESC LIMIT 4',[req.me.id,req.s.user_id])).rows));
+app.get('/api/search',auth,async(req,res)=>{const t=String(req.query.q||'').trim().slice(0,80).replace(/^@/,'');if(!t)return res.json({accounts:[],posts:[]});const l='%'+t.replace(/[%_]/g,'')+'%';const [a,p]=await Promise.all([q('SELECT handle,name,color,bio,avatar_url FROM accounts WHERE (handle ILIKE $1 OR name ILIKE $1) AND NOT EXISTS(SELECT 1 FROM account_relations ar WHERE ar.account_id=$2 AND ar.target_id=accounts.id AND ar.kind IN ('block','mute')) LIMIT 20',[l]),posts(req.me.id,'WHERE p.body ILIKE $2 AND NOT EXISTS(SELECT 1 FROM account_relations ar WHERE ar.account_id=$1 AND ar.target_id=p.account_id AND ar.kind IN (\'block\',\'mute\'))',[l])]);res.json({accounts:a.rows,posts:p})});
+app.get('/api/suggestions',auth,async(req,res)=>res.json((await q('SELECT handle,name,color,avatar_url FROM accounts WHERE id!=$1 AND user_id!=$2 AND id NOT IN (SELECT followed_id FROM follows WHERE follower_id=$1) AND NOT EXISTS(SELECT 1 FROM account_relations ar WHERE ar.account_id=$1 AND ar.target_id=accounts.id AND ar.kind IN (\'block\',\'mute\')) ORDER BY id DESC LIMIT 4',[req.me.id,req.s.user_id])).rows));
 app.get('/api/profile/:handle',auth,async(req,res)=>{const handle=String(req.params.handle||'').toLowerCase();const [a,p]=await Promise.all([q('SELECT a.id,a.handle,a.name,a.bio,a.color,a.avatar_url,a.banner_url,a.created_at,(SELECT COUNT(*) FROM follows f WHERE f.followed_id=a.id) followers,(SELECT COUNT(*) FROM follows f WHERE f.follower_id=a.id) following,EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=$2 AND f.followed_id=a.id) is_following,(a.id=$2) is_me FROM accounts a WHERE a.handle=$1',[handle,req.me.id]),profilePostsByHandle(handle,req.me.id)]);if(!a.rows[0])return fail(res,404,'Perfil não encontrado');const account=a.rows[0];account.followers=Number(account.followers);account.following=Number(account.following);res.set('Cache-Control','private, no-store');res.json({account,posts:p})});
 app.get('/api/profile/:handle/:kind',auth,async(req,res)=>{
   const handle=String(req.params.handle||'').toLowerCase();
