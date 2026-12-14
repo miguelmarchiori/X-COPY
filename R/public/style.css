@@ -304,15 +304,15 @@ dialog .acts{display:flex;gap:8px;justify-content:flex-end}
 .post-image-preview img{display:block;max-width:100%;max-height:360px;width:auto;height:auto;object-fit:contain;border:1px solid var(--line);border-radius:14px}
 .post-image-remove{position:absolute;top:9px;right:9px;padding:6px 12px;background:#080808D9;color:#fff;border:1px solid #FFFFFF44;border-radius:999px;font-size:12px;font-weight:700}
 .post-image-remove:hover{background:#27272A}
-.post-image{display:block;width:100%;height:auto;max-height:560px;object-fit:contain;object-position:left center;margin:8px 0 10px;border:1px solid var(--line);border-radius:16px;background:#09090B}
-.detail-post-image{max-height:720px;margin:12px 0 16px}
+.post-image{display:block;width:100%;height:auto;max-height:none;object-fit:contain;object-position:center;margin:8px 0 10px;border:1px solid var(--line);border-radius:16px;background:transparent}
+.detail-post-image{max-height:none;margin:12px 0 16px}
 @media(max-width:640px){
  .composer{padding:14px 12px}
  .composer textarea{font-size:17px;min-height:58px}
  .composer-image-button{width:36px;height:36px}
  .composer-submit{min-width:84px;min-height:38px;padding:0 17px}
- .post-image{max-height:440px;border-radius:13px}
- .detail-post-image{max-height:560px}
+ .post-image{max-height:none;border-radius:13px}
+ .detail-post-image{max-height:none}
 }
 
 
