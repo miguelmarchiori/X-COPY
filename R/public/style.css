@@ -714,3 +714,7 @@ dialog.follow-list-dialog::backdrop{background:#000B;backdrop-filter:blur(3px)}
 .feature-request>div:last-child button{flex:1;border:1px solid var(--line);border-radius:999px;padding:8px;font-size:12px;font-weight:650}
 .feature-request>div:last-child button:first-child{background:var(--tx);color:var(--bg)}
 button.requested{border-color:var(--profile-accent,#1d9bf0)!important;color:var(--profile-accent,#1d9bf0)!important}
+
+
+.feature-pinned-post{border-left:3px solid var(--profile-accent,#1d9bf0)}
+.feature-pinned-label{display:inline-flex;align-items:center;margin-left:8px;padding:2px 6px;border-radius:999px;background:var(--hover);color:var(--profile-accent,#1d9bf0);font-size:10px;font-weight:750}
