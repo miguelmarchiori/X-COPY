@@ -198,6 +198,23 @@ module.exports = (app, auth, q, fail) => {
   }
 
 
+  app.get('/api/features/follow-requests',auth,async(req,res)=>{
+    const rows=await q("SELECT fr.id,fr.created_at,a.handle,a.name,a.color,a.avatar_url FROM follow_requests fr JOIN accounts a ON a.id=fr.requester_id WHERE fr.target_id=$1 AND fr.status='pending' ORDER BY fr.created_at DESC LIMIT 100",[req.me.id]);
+    res.set('Cache-Control','private, no-store');res.json({items:rows.rows});
+  });
+  app.post('/api/features/follow-requests/:id/accept',auth,async(req,res)=>{
+    const id=validId(req.params.id);if(!id)return fail(res,400,'Solicitação inválida');
+    const request=(await q("UPDATE follow_requests SET status='accepted',updated_at=NOW() WHERE id=$1 AND target_id=$2 AND status='pending' RETURNING requester_id,target_id",[id,req.me.id])).rows[0];
+    if(!request)return fail(res,404,'Solicitação não encontrada');
+    await q('INSERT INTO follows(follower_id,followed_id) VALUES($1,$2) ON CONFLICT DO NOTHING',[request.requester_id,request.target_id]);
+    res.json({ok:true,accepted:true});
+  });
+  app.post('/api/features/follow-requests/:id/reject',auth,async(req,res)=>{
+    const id=validId(req.params.id);if(!id)return fail(res,400,'Solicitação inválida');
+    const result=await q("UPDATE follow_requests SET status='rejected',updated_at=NOW() WHERE id=$1 AND target_id=$2 AND status='pending' RETURNING id",[id,req.me.id]);
+    if(!result.rowCount)return fail(res,404,'Solicitação não encontrada');
+    res.json({ok:true,rejected:true});
+  });
   app.get('/api/features/admin/status',auth,async(req,res)=>res.json({is_admin:admin(req.me.handle)}));
   app.get('/api/features/profile-history/:handle',auth,async(req,res)=>{
     const h=handle(req.params.handle);
