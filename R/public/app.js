@@ -1084,7 +1084,7 @@ const forms = {
     if(messageRefresh)await messageRefresh();
     else{clearInterval(timer);await chat(f.dataset.h,viewVersion);}
   },
-  comment: async (d, f) => { const id = f.dataset.post; await api(`/api/posts/${id}/comments`, 'POST', d); refreshNotificationBadge(); if (f.isConnected) { const trigger = document.querySelector(`[data-comment="${id}"]`); if (trigger) { const count = trigger.querySelector('span'); if (count) count.textContent = String(Number(count.textContent || 0) + 1); } dlg.close(); await showComments(id); } },
+  comment: async (d, f) => { const id = f.dataset.post; await api(`/api/posts/${id}/comments`, 'POST', d); refreshNotificationBadge(); if (f.isConnected) { clearCommentReply(f); dlg.close(); await showComments(id); } },
   'detail-comment': async (d, f) => { const id = f.dataset.post; await api(`/api/posts/${id}/comments`, 'POST', d); refreshNotificationBadge(); if (f.isConnected) await postDetail(id, viewVersion); },
   password: async (d) => { await api('/api/auth/password','PATCH',d); dlg.close(); alert('Senha alterada. As outras sessões foram encerradas.'); },
   'edit-post': async (d,f) => { const id=f.dataset.post,payload={body:String(d.body||'').trim()};if(editPostImageState.changed)payload.image=editPostImageState.data;await api('/api/posts/'+encodeURIComponent(id),'PATCH',payload);editPostImageState={changed:false,data:null};dlg.close();profileCache.delete(cur().handle.toLowerCase());if(location.hash.startsWith('#/post/'))await postDetail(id,viewVersion);else if(location.hash.startsWith('#/u/'))await route();else{feedCursor=null;await loadFeedPage(false,viewVersion)} },
