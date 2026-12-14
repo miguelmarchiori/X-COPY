@@ -467,6 +467,17 @@ app.post('/api/dm/:handle/:messageId/reaction',auth,async(req,res)=>{
   else await q('INSERT INTO message_reactions(message_id,account_id,emoji) VALUES($1,$2,$3) ON CONFLICT(message_id,account_id) DO UPDATE SET emoji=EXCLUDED.emoji,created_at=NOW()',[id,req.me.id,emoji]);
   res.json({ok:true});
 });
+app.get('/api/dm/:handle/:messageId/image',auth,async(req,res)=>{
+  const handle=String(req.params.handle||'').toLowerCase(),messageId=String(req.params.messageId||'');
+  if(!/^\d+$/.test(messageId))return fail(res,404,'Imagem não encontrada');
+  const result=await q('SELECT m.attachment_url FROM messages m JOIN accounts peer ON peer.id=CASE WHEN m.from_id=$2 THEN m.to_id ELSE m.from_id END WHERE m.id=$1 AND ((m.from_id=$2 AND peer.handle=$3) OR (m.to_id=$2 AND peer.handle=$3)) AND m.deleted_at IS NULL',[messageId,req.me.id,handle]);
+  const data=result.rows[0]?.attachment_url;
+  if(!data)return fail(res,404,'Imagem não encontrada');
+  const match=/^data:(image\/(?:webp|jpeg|png));base64,([A-Za-z0-9+/]+=*)$/.exec(data);
+  if(!match)return fail(res,415,'Formato de imagem inválido');
+  res.set('Content-Type',match[1]);res.set('Cache-Control','private, max-age=300');res.set('X-Content-Type-Options','nosniff');
+  res.send(Buffer.from(match[2],'base64'));
+});
 app.get('/api/notifications/unread',auth,async(req,res)=>{const row=(await q('SELECT COUNT(*)::int AS count FROM notifications WHERE recipient_id=$1 AND read_at IS NULL',[req.me.id])).rows[0];res.set('Cache-Control','private, no-store');res.json({count:row.count})});
 app.get('/api/notifications',auth,async(req,res)=>{const limit=Math.min(60,Math.max(1,Number(req.query.limit)||40));const [items,unread]=await Promise.all([q('SELECT n.id,n.type,n.post_id,n.comment_id,n.created_at,n.read_at,a.handle,a.name,a.color,a.avatar_url,p.body AS post_body,c.body AS comment_body FROM notifications n JOIN accounts a ON a.id=n.actor_id LEFT JOIN posts p ON p.id=n.post_id LEFT JOIN comments c ON c.id=n.comment_id WHERE n.recipient_id=$1 ORDER BY n.id DESC LIMIT $2',[req.me.id,limit]),q('SELECT COUNT(*)::int AS count FROM notifications WHERE recipient_id=$1 AND read_at IS NULL',[req.me.id])]);res.set('Cache-Control','private, no-store');res.json({items:items.rows,unread:unread.rows[0].count})});
 app.post('/api/notifications/read',auth,async(req,res)=>{const result=await q('UPDATE notifications SET read_at=NOW() WHERE recipient_id=$1 AND read_at IS NULL',[req.me.id]);res.json({ok:true,updated:result.rowCount})});
@@ -539,6 +550,18 @@ app.post('/api/groups/:id/messages/:messageId/reaction',auth,async(req,res)=>{
   if(old?.emoji===emoji)await q('DELETE FROM group_message_reactions WHERE message_id=$1 AND account_id=$2',[messageId,req.me.id]);
   else await q('INSERT INTO group_message_reactions(message_id,account_id,emoji) VALUES($1,$2,$3) ON CONFLICT(message_id,account_id) DO UPDATE SET emoji=EXCLUDED.emoji,created_at=NOW()',[messageId,req.me.id,emoji]);
   res.json({ok:true});
+});
+
+app.get('/api/groups/:id/messages/:messageId/image',auth,async(req,res)=>{
+  const groupId=String(req.params.id||''),messageId=String(req.params.messageId||'');
+  if(!/^\d+$/.test(groupId)||!/^\d+$/.test(messageId))return fail(res,404,'Imagem não encontrada');
+  const result=await q('SELECT m.attachment_url FROM group_messages m JOIN group_members gm ON gm.group_id=m.group_id WHERE m.group_id=$1 AND m.id=$2 AND gm.account_id=$3 AND m.deleted_at IS NULL',[groupId,messageId,req.me.id]);
+  const data=result.rows[0]?.attachment_url;
+  if(!data)return fail(res,404,'Imagem não encontrada');
+  const match=/^data:(image\/(?:webp|jpeg|png));base64,([A-Za-z0-9+/]+=*)$/.exec(data);
+  if(!match)return fail(res,415,'Formato de imagem inválido');
+  res.set('Content-Type',match[1]);res.set('Cache-Control','private, max-age=300');res.set('X-Content-Type-Options','nosniff');
+  res.send(Buffer.from(match[2],'base64'));
 });
 
 require('./features')(app,auth,q,fail);
