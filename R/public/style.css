@@ -616,3 +616,6 @@ dialog.follow-list-dialog::backdrop{background:#000B;backdrop-filter:blur(3px)}
   .mention-menu{max-height:min(280px,40vh);border-radius:12px}
   .mention-option{min-height:54px;padding:7px 9px}
 }
+
+
+.post-owner-actions{display:flex;gap:8px;justify-content:flex-end;margin:4px 0 8px}.post-owner-actions button{border:0;background:transparent;color:var(--muted,#71767b);font:inherit;font-size:12px;cursor:pointer;padding:4px 7px;border-radius:999px}.post-owner-actions button:hover{background:rgba(29,155,240,.10);color:var(--accent,#1d9bf0)}.edit-post-image-wrap{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0}.edit-post-image{max-width:180px;max-height:140px;object-fit:cover;border-radius:12px;border:1px solid var(--border,#2f3336)}
