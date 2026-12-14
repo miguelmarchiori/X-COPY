@@ -288,7 +288,7 @@ dialog .acts{display:flex;gap:8px;justify-content:flex-end}
  .pinfo h2{font-size:21px}
 }
 
-@media(max-width:1292px){.nav-notifications .notification-badge:not([hidden]){display:inline-flex;position:absolute;top:3px;right:3px}}
+@media(max-width:1292px){.nav-notifications .notification-badge:not([hidden]),.nav-messages .notification-badge:not([hidden]){display:inline-flex;position:absolute;top:3px;right:3px}}
 
 
 /* image posts and X-style composer actions */
