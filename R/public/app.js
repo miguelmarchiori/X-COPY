@@ -50,7 +50,7 @@ async function api(url, method = 'GET', body) {
 let me = null, homeTab = 'all', timer = null, notificationTimer = null, viewVersion = 0, suggestionVersion = 0, suggestionsLoaded = false, postBack = '#/home', detailSort = 'relevant', feedCursor = null, feedBusy = false, feedObserver = null;
 let mentionRequest = 0, mentionLookupTimer = null, mentionUI = { field: null, menu: null, items: [], index: 0, start: 0, end: 0 };
 const profileCache = new Map(), profileRequests = new Map();
-let postImageData = null;
+let postImageData = null, editPostImageState = { changed: false, data: null };
 const cur = () => me.accounts.find((a) => a.id === me.active);
 
 function hideMentionMenu() {
@@ -184,6 +184,7 @@ function shell() {
           ${me.accounts.map((x) => `<button role="menuitem" data-switch="${x.id}" class="${x.id === me.active ? 'on' : ''}">${av(x, 'sm')}<span>${esc(x.name)}<br><small class="mu">@${esc(x.handle)}</small></span></button>`).join('')}
           <hr>
           <button role="menuitem" data-act="newacc">${ic('plus')} Adicionar outra conta</button>
+          <button role="menuitem" data-act="password">Alterar senha</button>
           <button role="menuitem" data-act="logout">${ic('out')} Sair</button>
         </div>
         <button class="acc-btn" data-act="menu" aria-haspopup="true" aria-expanded="false" aria-label="Trocar de conta">
@@ -242,9 +243,11 @@ const postH = (p) => `<article class="post post-clickable" data-post-id="${p.id}
   <div class="ph"><a class="nm" href="#/u/${esc(p.handle)}">${esc(p.name)}</a><span class="mu">@${esc(p.handle)} · ${ago(p.created_at)}</span></div>
   ${p.body ? `<p class="tx">${mentionText(p.body)}</p>` : ''}
   ${p.has_image ? `<img class="post-image" tabindex="0" src="/api/posts/${p.id}/image" alt="Imagem anexada à publicação" loading="lazy" decoding="async">` : ''}
+  ${p.handle === cur().handle ? `<div class="post-owner-actions"><button type="button" data-edit-post="${p.id}">Editar</button><button type="button" data-delete-post="${p.id}">Excluir</button></div>` : ''}
+  ${p.reposted_by === cur().handle ? `<div class="post-owner-actions"><button type="button" data-unrepost="${p.id}">Desfazer repost</button></div>` : ''}
   <div class="post-actions">
     <button class="act" data-comment="${p.id}" aria-label="Comentar">${ic('comment')}<span>${p.comments || ''}</span></button>
-    <button class="act ${p.reposted ? 'on' : ''}" data-repost="${p.id}" aria-label="Repostar" aria-pressed="${!!p.reposted}">${ic('repost')}<span>${p.reposts || ''}</span></button>
+    <button class="act ${p.reposted ? 'on' : ''}" data-repost="${p.id}" aria-label="${p.reposted ? 'Desfazer repost' : 'Repostar'}" title="${p.reposted ? 'Desfazer repost' : 'Repostar'}" aria-pressed="${!!p.reposted}">${ic('repost')}<span>${p.reposts || ''}</span></button>
     <button class="act ${p.liked ? 'on' : ''}" data-like="${p.id}" aria-pressed="${!!p.liked}" aria-label="Curtir">${ic('heart')}<span>${p.likes || ''}</span></button>
   </div></div></article>`;
 const postsH = (l, msg) => l.length ? l.map(postH).join('') : `<div class="empty">${msg}</div>`;
@@ -431,6 +434,7 @@ async function postDetail(id, version = viewVersion) {
           <a class="nm" href="#/u/${esc(p.handle)}">${esc(p.name)}</a>
           <span class="mu">@${esc(p.handle)}</span>
         </div>
+        ${p.is_mine ? `<div class="post-owner-actions"><button type="button" data-edit-post="${p.id}">Editar</button><button type="button" data-delete-post="${p.id}">Excluir</button></div>` : ''}
       </div>
       ${p.body ? `<p class="tx detail-body">${mentionText(p.body)}</p>` : ''}
       ${p.has_image ? `<img class="post-image detail-post-image" tabindex="0" src="/api/posts/${p.id}/image" alt="Imagem anexada à publicação" decoding="async">` : ''}
@@ -691,6 +695,8 @@ const accForm = () => openDlg(`<h2>Adicionar outra conta</h2><form data-form="ne
   <label class="field"><span>@usuário</span><input name="handle" maxlength="15" autocapitalize="none" required></label>
   <div class="err" role="alert"></div><div class="acts"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn">Criar</button></div></form>`);
 let editMediaDraft = {}, editTextDraft = {};
+function passwordForm(){openDlg(`<h2>Segurança da conta</h2><p class="mu">Altere a senha usada para entrar no R. As outras sessões serão encerradas.</p><form data-form="password" novalidate><label class="field"><span>Senha atual</span><input name="currentPassword" type="password" autocomplete="current-password" required></label><label class="field"><span>Nova senha</span><input name="newPassword" type="password" minlength="8" maxlength="128" autocomplete="new-password" required></label><label class="field"><span>Confirmar nova senha</span><input name="confirmPassword" type="password" minlength="8" maxlength="128" autocomplete="new-password" required></label><div class="err" role="alert"></div><div class="acts"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn" type="submit">Salvar nova senha</button></div></form>`)}
+async function editPostForm(id){const p=await api('/api/posts/'+encodeURIComponent(id));if(!p.is_mine)throw Error('Você só pode editar suas próprias publicações.');editPostImageState={changed:false,data:null};openDlg(`<h2>Editar publicação</h2><form data-form="edit-post" data-post="${p.id}" novalidate><label class="field"><span>Texto</span><textarea name="body" maxlength="280" rows="5">${esc(p.body||'')}</textarea></label><div class="edit-post-image-wrap">${p.has_image?`<img class="edit-post-image" src="/api/posts/${p.id}/image" alt="Imagem atual"><button type="button" class="btn ghost" data-edit-post-remove-image>Remover imagem</button>`:'<p class="mu">Sem imagem anexada.</p>'}</div><label class="field"><span>Adicionar ou substituir imagem</span><input type="file" accept="image/jpeg,image/png,image/webp" data-edit-post-image></label><div class="err" role="alert"></div><div class="acts"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn" type="submit">Salvar alterações</button></div></form>`)}
 async function editForm(preserveDraft = false) {
   const version=viewVersion, handle=cur().handle;
   if(!preserveDraft){editMediaDraft={};editTextDraft={};}
@@ -766,6 +772,8 @@ const forms = {
   send: async (d, f) => { await api('/api/dm/' + f.dataset.h, 'POST', d); if (!f.isConnected) return; f.reset(); const m = $('#msgs'); if (m) m.dataset.n = -1; clearInterval(timer); await chat(f.dataset.h, viewVersion); },
   comment: async (d, f) => { const id = f.dataset.post; await api(`/api/posts/${id}/comments`, 'POST', d); refreshNotificationBadge(); if (f.isConnected) { const trigger = document.querySelector(`[data-comment="${id}"]`); if (trigger) { const count = trigger.querySelector('span'); if (count) count.textContent = String(Number(count.textContent || 0) + 1); } dlg.close(); await showComments(id); } },
   'detail-comment': async (d, f) => { const id = f.dataset.post; await api(`/api/posts/${id}/comments`, 'POST', d); refreshNotificationBadge(); if (f.isConnected) await postDetail(id, viewVersion); },
+  password: async (d) => { await api('/api/auth/password','PATCH',d); dlg.close(); alert('Senha alterada. As outras sessões foram encerradas.'); },
+  'edit-post': async (d,f) => { const id=f.dataset.post,payload={body:String(d.body||'').trim()};if(editPostImageState.changed)payload.image=editPostImageState.data;await api('/api/posts/'+encodeURIComponent(id),'PATCH',payload);editPostImageState={changed:false,data:null};dlg.close();profileCache.delete(cur().handle.toLowerCase());if(location.hash.startsWith('#/post/'))await postDetail(id,viewVersion);else if(location.hash.startsWith('#/u/'))await route();else{feedCursor=null;await loadFeedPage(false,viewVersion)} },
 };
 document.addEventListener('submit', async (e) => {
   const f = e.target, fn = forms[f.dataset.form]; if (!fn) return;
@@ -850,6 +858,8 @@ document.addEventListener('input', (e) => {
   if (e.target.matches('textarea[name="body"]') && ['post','comment','detail-comment'].includes(e.target.form?.dataset.form)) updateMentionSuggestions(e.target);
 });
 document.addEventListener('change', async (e) => {
+  const editImageInput=e.target.closest('[data-edit-post-image]');
+  if(editImageInput&&editImageInput.files?.[0]){try{const data=await encodePostImage(editImageInput.files[0]);editPostImageState={changed:true,data};const wrap=dlg.querySelector('.edit-post-image-wrap');if(wrap)wrap.innerHTML=`<img class="edit-post-image" src="${data}" alt="Prévia da nova imagem"><button type="button" class="btn ghost" data-edit-post-remove-image>Remover imagem</button>`;}catch(error){alert(error.message)}finally{editImageInput.value=''}return;}
   const input = e.target;
   if (input.id === 'post-image-file' && input.files?.[0]) {
     try { await applyPostImage(input.files[0], input.closest('form')); }
@@ -971,7 +981,7 @@ document.addEventListener('click',async e=>{
 });
 
 document.addEventListener('click', async (e) => {
-  const t = e.target.closest('[data-auth],[data-tab],[data-load-more],[data-reload-feed],[data-like],[data-repost],[data-comment],[data-bookmark],[data-share],[data-focus-reply],[data-scroll-comments],[data-remove-post-image],[data-clear-media],[data-follow-list],[data-follow-tab],[data-follow-retry],[data-follow-more],[data-follow-profile],[data-follow],[data-switch],[data-act],[data-close]');
+  const t = e.target.closest('[data-auth],[data-tab],[data-load-more],[data-reload-feed],[data-like],[data-repost],[data-unrepost],[data-edit-post],[data-delete-post],[data-edit-post-remove-image],[data-bookmark],[data-share],[data-focus-reply],[data-scroll-comments],[data-remove-post-image],[data-clear-media],[data-follow-list],[data-follow-tab],[data-follow-retry],[data-follow-more],[data-follow-profile],[data-follow],[data-switch],[data-act],[data-close]');
   if (!t) {
     const card = e.target.closest('.post[data-post-id]');
     if (card && !e.target.closest('a,button,input,textarea,form')) { openPost(card.dataset.postId); return; }
@@ -997,11 +1007,15 @@ document.addEventListener('click', async (e) => {
       const r = await api(`/api/posts/${d.like}/like`, 'POST');
       refreshNotificationBadge();
       if (t.isConnected) { t.classList.toggle('on', r.liked); t.setAttribute('aria-pressed', r.liked); const count = t.querySelector('span'); if (count) count.textContent = r.likes || ''; const stat = $('.detail-stats span:nth-child(2) b'); if (stat) stat.textContent = r.likes; }
-    } else if (d.repost) {
-      const r = await api(`/api/posts/${d.repost}/repost`, 'POST');
+    } else if (d.repost || d.unrepost) {
+      const postId=d.repost||d.unrepost;
+      const r = await api(`/api/posts/${postId}/repost`, 'POST');
       refreshNotificationBadge();
       if (t.isConnected) { t.classList.toggle('on', r.reposted); t.setAttribute('aria-pressed', r.reposted); const count = t.querySelector('span'); if (count) count.textContent = r.reposts || ''; const stat = $('.detail-stats span:nth-child(1) b'); if (stat) stat.textContent = r.reposts; }
-    } else if (d.comment) { openPost(d.comment); }
+    } else if (d.editPost) { await editPostForm(d.editPost); }
+    else if (d.deletePost) { if(!confirm('Excluir esta publicação permanentemente? Essa ação não pode ser desfeita.'))return; await api('/api/posts/'+encodeURIComponent(d.deletePost),'DELETE'); if(location.hash.startsWith('#/post/'))location.hash=postBack||'#/home';else if(location.hash.startsWith('#/u/'))await route();else{document.querySelectorAll(`[data-post-id="${d.deletePost}"]`).forEach(node=>node.remove());} }
+    else if (d.editPostRemoveImage !== undefined) { editPostImageState={changed:true,data:null};const wrap=dlg.querySelector('.edit-post-image-wrap');if(wrap)wrap.innerHTML='<p class="mu">A imagem será removida ao salvar.</p>';const input=dlg.querySelector('[data-edit-post-image]');if(input)input.value=''; }
+    else if (d.comment) { openPost(d.comment); }
     else if (d.scrollComments !== undefined) { $('#post-replies')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
     else if (d.focusReply) {
       const field = $('#detail-reply');
@@ -1046,6 +1060,7 @@ document.addEventListener('click', async (e) => {
     }
     else if (d.act === 'menu') { const m = $('#menu'); m.hidden = !m.hidden; t.setAttribute('aria-expanded', !m.hidden); }
     else if (d.act === 'newacc') { $('#menu').hidden = true; accForm(); }
+    else if (d.act === 'password') { $('#menu').hidden = true; passwordForm(); }
     else if (d.act === 'edit') editForm();
     else if (d.act === 'logout') { await api('/api/auth/logout', 'POST'); me = null; location.hash = ''; authScreen(); }
   } catch (x) { alert(x.message); }
