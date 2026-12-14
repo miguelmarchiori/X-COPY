@@ -1241,7 +1241,7 @@ document.addEventListener('click',async e=>{
 });
 
 document.addEventListener('click', async (e) => {
-  const t = e.target.closest('[data-auth],[data-tab],[data-load-more],[data-reload-feed],[data-like],[data-repost],[data-unrepost],[data-edit-post],[data-delete-post],[data-edit-post-remove-image],[data-bookmark],[data-share],[data-focus-reply],[data-scroll-comments],[data-remove-post-image],[data-clear-media],[data-follow-list],[data-follow-tab],[data-follow-retry],[data-follow-more],[data-follow-profile],[data-follow],[data-switch],[data-act],[data-close]');
+  const t = e.target.closest('[data-n="home"],[data-auth],[data-tab],[data-load-more],[data-reload-feed],[data-like],[data-repost],[data-unrepost],[data-edit-post],[data-delete-post],[data-edit-post-remove-image],[data-bookmark],[data-share],[data-focus-reply],[data-scroll-comments],[data-remove-post-image],[data-clear-media],[data-follow-list],[data-follow-tab],[data-follow-retry],[data-follow-more],[data-follow-profile],[data-follow],[data-switch],[data-act],[data-close]');
   if (!t) {
     const card = e.target.closest('.post[data-post-id]');
     if (card && !e.target.closest('a,button,input,textarea,form')) { openPost(card.dataset.postId); return; }
