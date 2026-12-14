@@ -439,37 +439,29 @@ app.get('/api/dm/:handle',auth,async(req,res)=>{
   res.json({with:account,messages:rows,updates,latest_id:latestId,change_at:changeAt,change_id:changeId,read_up_to_id:String(account.read_up_to_id||0),oldest_id:rows[0]?.id||null,has_more:hasMore});
 });
 app.post('/api/dm/:handle',auth,async(req,res)=>{
-  const a=(await q('SELECT id FROM accounts WHERE handle=$1',[req.params.handle.toLowerCase()])).rows[0];
+  const handle=String(req.params.handle||'').toLowerCase();
   const body=String(req.body.body||'').trim(),attachment=String(req.body.attachment||''),replyId=String(req.body.replyToId||'').trim();
-  if(!a||String(a.id)===String(req.me.id))return fail(res,400,'Destinatário inválido');
+  if(!/^[a-z0-9_]{3,15}$/.test(handle))return fail(res,400,'Destinatário inválido');
   if(body.length>1000||(!body&&!attachment))return fail(res,400,'Mensagem inválida');
-  if(attachment&&(attachment.length>3200000||!/^data:image\/(?:webp|jpeg|png);base64,[A-Za-z0-9+/]+=*$/.test(attachment)))return fail(res,400,'Imagem inválida ou muito grande');
-  let reply=null;
-  if(replyId){
-    if(!/^\d+$/.test(replyId))return fail(res,400,'Resposta inválida');
-    reply=(await q('SELECT id FROM messages WHERE id=$1 AND ((from_id=$2 AND to_id=$3) OR (from_id=$3 AND to_id=$2))',[replyId,req.me.id,a.id])).rows[0];
-    if(!reply)return fail(res,404,'Mensagem respondida não encontrada');
-  }
-  const result=await q('INSERT INTO messages(from_id,to_id,body,attachment_url,reply_to_id) VALUES($1,$2,$3,$4,$5) RETURNING id,created_at',[req.me.id,a.id,body,attachment||null,reply?.id||null]);
-  await q("UPDATE accounts SET last_seen_at=NOW() WHERE id=$1 AND (last_seen_at IS NULL OR last_seen_at<NOW()-INTERVAL '30 seconds')",[req.me.id]);
+  if(attachment&&(attachment.length>950000||!/^data:image\/(?:webp|jpeg|png);base64,[A-Za-z0-9+/]+=*$/.test(attachment)))return fail(res,400,'Imagem inválida ou muito grande');
+  if(replyId&&!/^\d+$/.test(replyId))return fail(res,400,'Resposta inválida');
+  const result=await q("WITH peer AS (SELECT id FROM accounts WHERE handle=$1 AND id<>$2), reply AS (SELECT m.id FROM messages m JOIN peer p ON (m.from_id=$2 AND m.to_id=p.id) OR (m.from_id=p.id AND m.to_id=$2) WHERE m.id=$5::bigint), sent AS (INSERT INTO messages(from_id,to_id,body,attachment_url,reply_to_id) SELECT $2,p.id,$3,$4,r.id FROM peer p LEFT JOIN reply r ON true WHERE $5::bigint IS NULL OR r.id IS NOT NULL RETURNING id,created_at), presence AS (UPDATE accounts SET last_seen_at=NOW() WHERE id=$2 AND (last_seen_at IS NULL OR last_seen_at<NOW()-INTERVAL '30 seconds') RETURNING id) SELECT sent.id,sent.created_at FROM sent",[handle,req.me.id,body,attachment||null,replyId||null]);
+  if(!result.rowCount)return fail(res,404,replyId?'Destinatário ou mensagem respondida não encontrada':'Destinatário não encontrado');
   res.json({ok:true,...result.rows[0]});
 });
 app.delete('/api/dm/:handle/:messageId',auth,async(req,res)=>{
-  const a=(await q('SELECT id FROM accounts WHERE handle=$1',[req.params.handle.toLowerCase()])).rows[0],id=String(req.params.messageId||'');
-  if(!a||!/^\d+$/.test(id))return fail(res,404,'Mensagem não encontrada');
-  const result=await q("UPDATE messages SET body='',attachment_url=NULL,deleted_at=NOW(),updated_at=NOW() WHERE id=$1 AND from_id=$2 AND to_id=$3 AND deleted_at IS NULL RETURNING id",[id,req.me.id,a.id]);
+  const id=String(req.params.messageId||''),handle=String(req.params.handle||'').toLowerCase();
+  if(!/^\d+$/.test(id)||!/^[a-z0-9_]{3,15}$/.test(handle))return fail(res,404,'Mensagem não encontrada');
+  const result=await q("UPDATE messages m SET body='',attachment_url=NULL,deleted_at=NOW(),updated_at=NOW() FROM accounts peer WHERE m.id=$1 AND m.from_id=$2 AND m.to_id=peer.id AND peer.handle=$3 AND m.deleted_at IS NULL RETURNING m.id",[id,req.me.id,handle]);
   if(!result.rowCount)return fail(res,404,'Mensagem não encontrada');
   res.json({ok:true});
 });
 app.post('/api/dm/:handle/:messageId/reaction',auth,async(req,res)=>{
-  const a=(await q('SELECT id FROM accounts WHERE handle=$1',[req.params.handle.toLowerCase()])).rows[0],id=String(req.params.messageId||''),emoji=String(req.body.emoji||'');
-  if(!a||!/^\d+$/.test(id))return fail(res,404,'Mensagem não encontrada');
+  const handle=String(req.params.handle||'').toLowerCase(),id=String(req.params.messageId||''),emoji=String(req.body.emoji||'');
+  if(!/^[a-z0-9_]{3,15}$/.test(handle)||!^\d+$/.test(id))return fail(res,404,'Mensagem não encontrada');
   if(!['👍','❤️','😂','😮','😢','🔥'].includes(emoji))return fail(res,400,'Reação inválida');
-  if(!(await q('SELECT 1 FROM messages WHERE id=$1 AND ((from_id=$2 AND to_id=$3) OR (from_id=$3 AND to_id=$2))',[id,req.me.id,a.id])).rowCount)return fail(res,404,'Mensagem não encontrada');
-  const old=(await q('SELECT emoji FROM message_reactions WHERE message_id=$1 AND account_id=$2',[id,req.me.id])).rows[0];
-  if(old?.emoji===emoji)await q('DELETE FROM message_reactions WHERE message_id=$1 AND account_id=$2',[id,req.me.id]);
-  else await q('INSERT INTO message_reactions(message_id,account_id,emoji) VALUES($1,$2,$3) ON CONFLICT(message_id,account_id) DO UPDATE SET emoji=EXCLUDED.emoji,created_at=NOW()',[id,req.me.id,emoji]);
-  await q('UPDATE messages SET updated_at=NOW() WHERE id=$1',[id]);
+  const result=await q("WITH peer AS (SELECT id FROM accounts WHERE handle=$1), allowed AS (SELECT m.id FROM messages m JOIN peer p ON ((m.from_id=$2 AND m.to_id=p.id) OR (m.from_id=p.id AND m.to_id=$2)) WHERE m.id=$3), current AS (SELECT emoji FROM message_reactions WHERE message_id=$3 AND account_id=$2), removed AS (DELETE FROM message_reactions r USING allowed a WHERE r.message_id=a.id AND r.account_id=$2 AND r.emoji=$4 RETURNING r.message_id), added AS (INSERT INTO message_reactions(message_id,account_id,emoji) SELECT a.id,$2,$4 FROM allowed a WHERE NOT EXISTS(SELECT 1 FROM current WHERE emoji=$4) ON CONFLICT(message_id,account_id) DO UPDATE SET emoji=EXCLUDED.emoji,created_at=NOW() RETURNING message_id), touched AS (UPDATE messages m SET updated_at=NOW() FROM allowed a WHERE m.id=a.id RETURNING m.id) SELECT EXISTS(SELECT 1 FROM allowed) AS allowed",[handle,req.me.id,id,emoji]);
+  if(!result.rows[0]?.allowed)return fail(res,404,'Mensagem não encontrada');
   res.json({ok:true});
 });
 app.get('/api/dm/:handle/:messageId/image',auth,async(req,res)=>{
@@ -537,12 +529,12 @@ app.get('/api/groups/:id',auth,async(req,res)=>{
   res.json({group,members:members.rows,messages:rows,updates,latest_id:latestId,change_at:changeAt,change_id:changeId,oldest_id:rows[0]?.id||null,has_more:hasMore});
 });
 app.post('/api/groups/:id/messages',auth,async(req,res)=>{
-  const id=/^\d+$/.test(String(req.params.id||''))?req.params.id:null,body=String(req.body.body||'').trim(),attachment=String(req.body.attachment||'');
-  if(!id)return fail(res,404,'Grupo não encontrado');
+  const id=String(req.params.id||''),body=String(req.body.body||'').trim(),attachment=String(req.body.attachment||'');
+  if(!/^\d+$/.test(id))return fail(res,404,'Grupo não encontrado');
   if(!body&&!attachment||body.length>1000)return fail(res,400,'Mensagem inválida');
-  if(attachment&&(attachment.length>3200000||!/^data:image\/(?:webp|jpeg|png);base64,[A-Za-z0-9+/]+=*$/.test(attachment)))return fail(res,400,'Imagem inválida ou muito grande');
-  if(!(await q('SELECT 1 FROM group_members WHERE group_id=$1 AND account_id=$2',[id,req.me.id])).rowCount)return fail(res,403,'Você não participa deste grupo');
-  const result=await q('INSERT INTO group_messages(group_id,sender_id,body,attachment_url) VALUES($1,$2,$3,$4) RETURNING id,created_at',[id,req.me.id,body,attachment||null]);
+  if(attachment&&(attachment.length>950000||!/^data:image\/(?:webp|jpeg|png);base64,[A-Za-z0-9+/]+=*$/.test(attachment)))return fail(res,400,'Imagem inválida ou muito grande');
+  const result=await q('WITH membership AS (SELECT group_id FROM group_members WHERE group_id=$1 AND account_id=$2), sent AS (INSERT INTO group_messages(group_id,sender_id,body,attachment_url) SELECT group_id,$2,$3,$4 FROM membership RETURNING id,created_at) SELECT sent.id,sent.created_at FROM sent',[id,req.me.id,body,attachment||null]);
+  if(!result.rowCount)return fail(res,403,'Você não participa deste grupo');
   res.json({ok:true,...result.rows[0]});
 });
 app.delete('/api/groups/:id/messages/:messageId',auth,async(req,res)=>{
@@ -556,14 +548,10 @@ app.post('/api/groups/:id/messages/:messageId/reaction',auth,async(req,res)=>{
   const id=String(req.params.id||''),messageId=String(req.params.messageId||''),emoji=String(req.body.emoji||'');
   if(!/^\d+$/.test(id)||! /^\d+$/.test(messageId))return fail(res,404,'Mensagem não encontrada');
   if(!['👍','❤️','😂','😮','😢','🔥'].includes(emoji))return fail(res,400,'Reação inválida');
-  if(!(await q('SELECT 1 FROM group_messages m JOIN group_members gm ON gm.group_id=m.group_id WHERE m.id=$1 AND m.group_id=$2 AND gm.account_id=$3',[messageId,id,req.me.id])).rowCount)return fail(res,404,'Mensagem não encontrada');
-  const old=(await q('SELECT emoji FROM group_message_reactions WHERE message_id=$1 AND account_id=$2',[messageId,req.me.id])).rows[0];
-  if(old?.emoji===emoji)await q('DELETE FROM group_message_reactions WHERE message_id=$1 AND account_id=$2',[messageId,req.me.id]);
-  else await q('INSERT INTO group_message_reactions(message_id,account_id,emoji) VALUES($1,$2,$3) ON CONFLICT(message_id,account_id) DO UPDATE SET emoji=EXCLUDED.emoji,created_at=NOW()',[messageId,req.me.id,emoji]);
-  await q('UPDATE group_messages SET updated_at=NOW() WHERE id=$1',[messageId]);
+  const result=await q("WITH allowed AS (SELECT m.id FROM group_messages m JOIN group_members gm ON gm.group_id=m.group_id WHERE m.id=$1 AND m.group_id=$2 AND gm.account_id=$3), current AS (SELECT emoji FROM group_message_reactions WHERE message_id=$1 AND account_id=$3), removed AS (DELETE FROM group_message_reactions r USING allowed a WHERE r.message_id=a.id AND r.account_id=$3 AND r.emoji=$4 RETURNING r.message_id), added AS (INSERT INTO group_message_reactions(message_id,account_id,emoji) SELECT a.id,$3,$4 FROM allowed a WHERE NOT EXISTS(SELECT 1 FROM current WHERE emoji=$4) ON CONFLICT(message_id,account_id) DO UPDATE SET emoji=EXCLUDED.emoji,created_at=NOW() RETURNING message_id), touched AS (UPDATE group_messages m SET updated_at=NOW() FROM allowed a WHERE m.id=a.id RETURNING m.id) SELECT EXISTS(SELECT 1 FROM allowed) AS allowed",[messageId,id,req.me.id,emoji]);
+  if(!result.rows[0]?.allowed)return fail(res,404,'Mensagem não encontrada');
   res.json({ok:true});
 });
-
 app.get('/api/groups/:id/messages/:messageId/image',auth,async(req,res)=>{
   const groupId=String(req.params.id||''),messageId=String(req.params.messageId||'');
   if(!/^\d+$/.test(groupId)||!/^\d+$/.test(messageId))return fail(res,404,'Imagem não encontrada');
