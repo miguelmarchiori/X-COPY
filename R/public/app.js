@@ -218,6 +218,7 @@ async function suggestions() {
       </div>
       <div class="right-footer-copy">© 2026 R Corp.</div>
     </footer>`;
+  window.dispatchEvent(new Event('r:right-updated'));
 }
 
 // ---------- rotas ----------
