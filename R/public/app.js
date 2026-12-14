@@ -230,7 +230,7 @@ async function route() {
     const on = l.dataset.n === seg && (seg !== 'u' || arg === cur().handle);
     on ? l.setAttribute('aria-current', 'page') : l.removeAttribute('aria-current');
   });
-  const v = { home, search, messages, u: profile, post: postDetail, notifications: notificationsPage, group: groupChat }[seg] || home;
+  const v = { home, search, messages, u: profile, post: postDetail, notifications: notificationsPage, group: groupChat, 'for-you': forYou }[seg] || home;
   try { await v(arg, version); }
   catch (e) { const view = $('#view'); if (version === viewVersion && view?.isConnected) view.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
   if (version === viewVersion) {
@@ -724,6 +724,16 @@ async function chat(handle, version = viewVersion) {
   if(version===viewVersion)timer=setInterval(()=>draw(false).catch(()=>{}),5000);
 }
 
+async function forYou(_arg,version=viewVersion){
+  const view=$('#view');if(!view||version!==viewVersion)return;
+  view.innerHTML=head('Para você')+'<div class="loading">Carregando publicações recomendadas…</div>';
+  try{
+    const data=await api('/api/features/for-you');
+    if(version!==viewVersion||!view.isConnected)return;
+    view.innerHTML=head('Para você')+(data.items.length?data.items.map(postH).join(''):'<div class="empty">Ainda não há recomendações. Siga algumas contas e interaja com publicações.</div>');
+    if(typeof scanFeed==='function')scanFeed();
+  }catch(error){if(version===viewVersion&&view.isConnected)view.innerHTML=head('Para você')+'<div class="empty">'+esc(error.message)+'</div>';}
+}
 async function groupChat(id,version=viewVersion){
   const draw=async(first)=>{
     const data=await api('/api/groups/'+encodeURIComponent(id));
