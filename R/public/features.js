@@ -333,12 +333,12 @@
     decorateChatMessages();
     decorateDmSearch();
     const composer=$('.composer .bar');if(composer&&!$('[data-feature-action="save-draft"]',composer))composer.insertAdjacentHTML('afterbegin','<button type="button" class="feature-save-draft" data-feature-action="save-draft">Salvar rascunho</button>');
-    $('.post[data-post-id]').forEach(decoratePost);
-    $('.detail-post[data-post-id]').forEach(decorateImageGallery);
-    $$('.detail-post[data-post-id]').forEach(decorateVideo);
-    $('.detail-post[data-post-id]').forEach(decorateSensitive);
+    $$('.post[data-post-id]').forEach(decoratePost);
+    $$('.detail-post[data-post-id]').forEach(decorateImageGallery);
+    $$$('.detail-post[data-post-id]').forEach(decorateVideo);
+    $$('.detail-post[data-post-id]').forEach(decorateSensitive);
     $$('.detail-post .tx').forEach(decorateText);
-    $('.post[data-post-id]').forEach(card=>{
+    $$('.post[data-post-id]').forEach(card=>{
       if(!$('.feature-report-button',card)&&card.querySelector('.post-actions')&&card.querySelector('.ph a.nm')?.getAttribute('href')!=='#/u/'+me?.accounts.find(a=>String(a.id)===String(me.active))?.handle){
         card.querySelector('.post-actions').insertAdjacentHTML('beforeend','<button class="feature-report-button" type="button" data-feature-report-post="'+card.dataset.postId+'">Denunciar</button>');
       }
