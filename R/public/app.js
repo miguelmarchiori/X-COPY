@@ -752,26 +752,26 @@ async function editForm(preserveDraft = false) {
         </label>
         <label class="edit-profile-field">
           <span>Localização</span>
-          <input name="location" maxlength="60" value="\${esc(location)}" placeholder="Cidade, país">
+          <input name="location" maxlength="60" value="${esc(location)}" placeholder="Cidade, país">
         </label>
         <label class="edit-profile-field">
           <span>Site</span>
-          <input name="website" type="url" maxlength="200" value="\${esc(website)}" placeholder="https://exemplo.com">
+          <input name="website" type="url" maxlength="200" value="${esc(website)}" placeholder="https://exemplo.com">
         </label>
         <label class="edit-profile-field">
           <span>Data de nascimento</span>
-          <input name="birth_date" type="date" value="\${esc(birthDate ? String(birthDate).slice(0,10) : '')}">
+          <input name="birth_date" type="date" value="${esc(birthDate ? String(birthDate).slice(0,10) : '')}">
           <small class="mu">A data não aparece publicamente no perfil.</small>
         </label>
         <label class="edit-profile-field">
           <span>Cor de destaque</span>
           <select name="profile_theme">
-            <option value="" \${!profileTheme?'selected':''}>Padrão do R</option>
-            <option value="#1D9BF0" \${profileTheme==='#1D9BF0'?'selected':''}>Azul</option>
-            <option value="#7856FF" \${profileTheme==='#7856FF'?'selected':''}>Roxo</option>
-            <option value="#00BA7C" \${profileTheme==='#00BA7C'?'selected':''}>Verde</option>
-            <option value="#F91880" \${profileTheme==='#F91880'?'selected':''}>Rosa</option>
-            <option value="#FF7A00" \${profileTheme==='#FF7A00'?'selected':''}>Laranja</option>
+            <option value="" ${!profileTheme?'selected':''}>Padrão do R</option>
+            <option value="#1D9BF0" ${profileTheme==='#1D9BF0'?'selected':''}>Azul</option>
+            <option value="#7856FF" ${profileTheme==='#7856FF'?'selected':''}>Roxo</option>
+            <option value="#00BA7C" ${profileTheme==='#00BA7C'?'selected':''}>Verde</option>
+            <option value="#F91880" ${profileTheme==='#F91880'?'selected':''}>Rosa</option>
+            <option value="#FF7A00" ${profileTheme==='#FF7A00'?'selected':''}>Laranja</option>
           </select>
         </label>
       </div>
