@@ -171,6 +171,37 @@ module.exports = (app, auth, q, fail) => {
     });
   }
 
+
+  app.get('/api/features/profile-history/:handle',auth,async(req,res)=>{
+    const h=handle(req.params.handle);
+    if(!validHandle(h))return fail(res,400,'Perfil inválido');
+    const account=(await q('SELECT id FROM accounts WHERE handle=$1',[h])).rows[0];
+    if(!account)return fail(res,404,'Perfil não encontrado');
+    const rows=await q("SELECT field,old_value,new_value,created_at FROM profile_history WHERE account_id=$1 AND field<>'verified' ORDER BY created_at DESC LIMIT 30",[account.id]);
+    res.set('Cache-Control','private, no-store');
+    res.json({items:rows.rows});
+  });
+  app.post('/api/features/admin/accounts/:handle/verification',auth,async(req,res)=>{
+    if(!admin(req.me.handle))return fail(res,403,'Acesso restrito à administração');
+    if(typeof req.body.verified!=='boolean')return fail(res,400,'Estado do selo inválido');
+    const h=handle(req.params.handle);
+    const account=(await q('SELECT id,verified FROM accounts WHERE handle=$1',[h])).rows[0];
+    if(!account)return fail(res,404,'Conta não encontrada');
+    if(Boolean(account.verified)!==req.body.verified){
+      await q('UPDATE accounts SET verified=$1 WHERE id=$2',[req.body.verified,account.id]);
+      await q('INSERT INTO profile_history(account_id,field,old_value,new_value) VALUES($1,$2,$3,$4)',[account.id,'verified',String(Boolean(account.verified)),String(req.body.verified)]);
+    }
+    res.json({ok:true,verified:req.body.verified});
+  });
+  app.patch('/api/features/admin/reports/:id',auth,async(req,res)=>{
+    if(!admin(req.me.handle))return fail(res,403,'Acesso restrito à administração');
+    const id=validId(req.params.id),status=String(req.body.status||'');
+    if(!id||!['reviewing','resolved','dismissed'].includes(status))return fail(res,400,'Estado da denúncia inválido');
+    const r=await q('UPDATE reports SET status=$1 WHERE id=$2 RETURNING id,status',[status,id]);
+    if(!r.rowCount)return fail(res,404,'Denúncia não encontrada');
+    res.json(r.rows[0]);
+  });
+
   app.get('/api/features/export',auth,async(req,res)=>{
     const uid=req.s.user_id;
     const [accounts,posts,follows,likes,comments,bookmarks,messages,drafts,scheduled]=await Promise.all([
