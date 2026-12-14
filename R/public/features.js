@@ -3,7 +3,7 @@
   const $=(s,r=document)=>r.querySelector(s);
   const $$=(s,r=document)=>Array.from(r.querySelectorAll(s));
   const esc=(v)=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const profileCacheDelete=()=>{try{window.dispatchEvent(new Event('hashchange'));}catch{}};
+  const profileCacheDelete=()=>{try{const active=me?.accounts?.find(a=>String(a.id)===String(me.active));if(active?.handle&&typeof profileCache!=='undefined')profileCache.delete(active.handle.toLowerCase());window.dispatchEvent(new Event('hashchange'));}catch{}};
   const api=async(path,method='GET',body)=>{
     const r=await fetch('/api/features'+path,{method,headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
     const data=await r.json().catch(()=>({}));
@@ -12,6 +12,7 @@
   };
   const dlg=$('#dlg');
   let me=null,pinnedId=null,observer=null,meLoading=false;
+  const pinnedLoaded=new Set();
   async function ensureMe(){if(me||meLoading)return;meLoading=true;await loadMe();meLoading=false;if(me)scan();}
   const open=(title,content)=>{
     dlg.className='feature-dialog';
@@ -157,6 +158,28 @@
       const pb=$('.pb',card);const postActions=$('.post-actions',card);if(pb)pb.insertBefore(box,postActions||null);
     }catch{}
   }
+  async function applyPinned(handle){
+    const wrapper=$('#profile-feature-posts');
+    if(!wrapper||!handle||pinnedLoaded.has(handle))return;
+    pinnedLoaded.add(handle);
+    $('.feature-pinned-post',wrapper).forEach(card=>{card.classList.remove('feature-pinned-post');$('.feature-pinned-label',card)?.remove();});
+    const result=await api('/pinned/'+encodeURIComponent(handle));
+    if(!result.post?.id)return;
+    let card=$('.post[data-post-id="'+result.post.id+'"]',wrapper);
+    if(!card){
+      const response=await fetch('/api/posts/'+encodeURIComponent(result.post.id));
+      if(!response.ok)return;
+      const data=await response.json();
+      wrapper.insertAdjacentHTML('afterbegin',postH(data));
+      card=$('.post[data-post-id="'+result.post.id+'"]',wrapper);
+      if(card)decoratePost(card);
+    }else wrapper.prepend(card);
+    if(card){
+      card.classList.add('feature-pinned-post');
+      const header=$('.ph',card);
+      if(header&&!$('.feature-pinned-label',header))header.insertAdjacentHTML('beforeend','<span class="feature-pinned-label">Fixado</span>');
+    }
+  }
   function scan(){
     if(!me&&$('#right'))ensureMe();
     const nav=$('.nav');
@@ -185,11 +208,7 @@
       if(actions&&handle)actions.insertAdjacentHTML('beforeend','<button type="button" class="btn ghost feature-history-button" data-feature-action="profile-history" data-profile-handle="'+esc(handle)+'">Histórico</button>');
     }
     toolsPanel();
-    if(profileInfo&&!profileInfo.querySelector('[data-feature-action="profile-history"]')){
-      const actions=$('.profile-actions',profileInfo),handle=decodeURIComponent(location.hash.slice(4).split('/')[0]||'');
-      if(actions&&handle)actions.insertAdjacentHTML('beforeend','<button type="button" class="btn ghost feature-history-button" data-feature-action="profile-history" data-profile-handle="'+esc(handle)+'">Histórico</button>');
-    }
-    toolsPanel();
+    if(profileInfo&&$('#profile-feature-posts')){const h=decodeURIComponent(location.hash.slice(4).split('/')[0]||'');applyPinned(h).catch(()=>{});}
     const composer=$('.composer .bar');if(composer&&!$('[data-feature-action="save-draft"]',composer))composer.insertAdjacentHTML('afterbegin','<button type="button" class="feature-save-draft" data-feature-action="save-draft">Salvar rascunho</button>');
     $$('.post[data-post-id]').forEach(decoratePost);
     $$('.detail-post .tx').forEach(decorateText);
@@ -237,7 +256,7 @@
       }
       if(target.hasAttribute('data-feature-pin')){
         const result=await api('/posts/'+target.dataset.featurePin+'/pin','POST');pinnedId=result.pinned?target.dataset.featurePin:'';
-        target.textContent=result.pinned?'Desafixar':'Fixar';return;
+        target.textContent=result.pinned?'Desafixar':'Fixar';const h=decodeURIComponent(location.hash.slice(4).split('/')[0]||'');pinnedLoaded.delete(h);await applyPinned(h);return;
       }
       if(target.hasAttribute('data-feature-report-post')){await report('post',target.dataset.featureReportPost);return;}
       if(target.hasAttribute('data-feature-likes')){await interactionDialog(target.dataset.featureLikes,'likes');return;}
