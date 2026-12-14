@@ -136,9 +136,22 @@
       frag.append(document.createTextNode(node.nodeValue.slice(last)));node.replaceWith(frag);
     }
   }
+  function decorateImageGallery(card){
+    const count=Math.min(4,Math.max(1,Number(card?.dataset.imageCount||1)));
+    const first=$('.post-image',card);
+    if(!first||count<2||$('.post-gallery',card))return;
+    const gallery=document.createElement('div');gallery.className='post-gallery multiple';
+    first.before(gallery);gallery.appendChild(first);
+    for(let index=1;index<count;index++){
+      const img=document.createElement('img');img.className=first.className;img.loading='lazy';img.decoding='async';
+      img.src='/api/posts/'+encodeURIComponent(card.dataset.postId)+'/images/'+index;
+      img.alt='Imagem '+(index+1)+' da publicação';gallery.appendChild(img);
+    }
+  }
   async function decoratePost(card){
     const postId=card.dataset.postId;if(!postId||card.dataset.featureDecorated)return;
     card.dataset.featureDecorated='1';
+    decorateImageGallery(card);
     const text=$('.tx',card);if(text)decorateText(text);
     if(me&&card.querySelector('.ph a.nm')?.getAttribute('href')==='#/u/'+me.accounts.find(a=>String(a.id)===String(me.active))?.handle){
       const actions=$('.post-owner-actions',card);
@@ -274,7 +287,8 @@
     decorateChatMessages();
     decorateDmSearch();
     const composer=$('.composer .bar');if(composer&&!$('[data-feature-action="save-draft"]',composer))composer.insertAdjacentHTML('afterbegin','<button type="button" class="feature-save-draft" data-feature-action="save-draft">Salvar rascunho</button>');
-    $$('.post[data-post-id]').forEach(decoratePost);
+    $('.post[data-post-id]').forEach(decoratePost);
+    $('.detail-post[data-post-id]').forEach(decorateImageGallery);
     $$('.detail-post .tx').forEach(decorateText);
     $$('.post[data-post-id]').forEach(card=>{
       if(!$('.feature-report-button',card)&&card.querySelector('.post-actions')&&card.querySelector('.ph a.nm')?.getAttribute('href')!=='#/u/'+me?.accounts.find(a=>String(a.id)===String(me.active))?.handle){
