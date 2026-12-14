@@ -24,7 +24,7 @@
   },
   "schedules": {
     "publish-scheduled-posts": {
-      "schedule": "*/10 * * * *",
+      "schedule": "*/20 * * * *",
       "function": "api/scheduled-publisher.mjs",
       "timezone": "America/Sao_Paulo"
     }
