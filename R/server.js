@@ -458,7 +458,7 @@ app.delete('/api/dm/:handle/:messageId',auth,async(req,res)=>{
 });
 app.post('/api/dm/:handle/:messageId/reaction',auth,async(req,res)=>{
   const handle=String(req.params.handle||'').toLowerCase(),id=String(req.params.messageId||''),emoji=String(req.body.emoji||'');
-  if(!/^[a-z0-9_]{3,15}$/.test(handle)||!^\d+$/.test(id))return fail(res,404,'Mensagem não encontrada');
+  if(!/^[a-z0-9_]{3,15}$/.test(handle)||!/^\d+$/.test(id))return fail(res,404,'Mensagem não encontrada');
   if(!['👍','❤️','😂','😮','😢','🔥'].includes(emoji))return fail(res,400,'Reação inválida');
   const result=await q("WITH peer AS (SELECT id FROM accounts WHERE handle=$1), allowed AS (SELECT m.id FROM messages m JOIN peer p ON ((m.from_id=$2 AND m.to_id=p.id) OR (m.from_id=p.id AND m.to_id=$2)) WHERE m.id=$3), current AS (SELECT emoji FROM message_reactions WHERE message_id=$3 AND account_id=$2), removed AS (DELETE FROM message_reactions r USING allowed a WHERE r.message_id=a.id AND r.account_id=$2 AND r.emoji=$4 RETURNING r.message_id), added AS (INSERT INTO message_reactions(message_id,account_id,emoji) SELECT a.id,$2,$4 FROM allowed a WHERE NOT EXISTS(SELECT 1 FROM current WHERE emoji=$4) ON CONFLICT(message_id,account_id) DO UPDATE SET emoji=EXCLUDED.emoji,created_at=NOW() RETURNING message_id), touched AS (UPDATE messages m SET updated_at=NOW() FROM allowed a WHERE m.id=a.id RETURNING m.id) SELECT EXISTS(SELECT 1 FROM allowed) AS allowed",[handle,req.me.id,id,emoji]);
   if(!result.rows[0]?.allowed)return fail(res,404,'Mensagem não encontrada');
