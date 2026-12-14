@@ -834,6 +834,7 @@ async function groupChat(id,version=viewVersion){
   };
   const initial=await api('/api/groups/'+encodeURIComponent(id)+'?limit=50');
   if(version!==viewVersion||!view.isConnected)return;
+  refreshNotificationBadge();
   let cursor=String(initial.latest_id||0),changeAt=String(initial.change_at||'0'),changeId=String(initial.change_id||'0'),oldest=String(initial.oldest_id||0),hasMore=!!initial.has_more;
   let polling=false,loadingOlder=false;
   const title=initial.group.name+' <span class="mu group-members-label">'+initial.members.length+' participantes</span>';
