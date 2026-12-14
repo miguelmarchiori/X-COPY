@@ -14,7 +14,7 @@ const check=(p,v)=>{try{const [s,h]=v.split(':');const a=Buffer.from(h,'hex'),b=
 const TOTP_ALPHABET='ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 function base32Encode(buffer){
   let bits=0,value=0,out='';
-  for(const byte of buffer){value=(value<<8)|byte;bits+=8;while(bits>=5){out+=TOTP_ALPHABET[(value>>>(bits-5))&31];bits-=5;}}
+  for(const byte of buffer){value=(value<<8)|byte;bits+=8;while(bits>=5){out+=TOTP_ALPHABET[(value>>>(bits-5))&31];bits-=5;}value&=(1<<bits)-1;}
   if(bits)out+=TOTP_ALPHABET[(value<<(5-bits))&31];
   return out;
 }
@@ -23,7 +23,7 @@ function base32Decode(input){
   for(const char of String(input||'').toUpperCase().replace(/=+$/,'')){
     const index=TOTP_ALPHABET.indexOf(char);if(index<0)throw Error('Segredo TOTP inválido');
     value=(value<<5)|index;bits+=5;
-    if(bits>=8){out.push((value>>>(bits-8))&255);bits-=8;}
+    if(bits>=8){out.push((value>>>(bits-8))&255);bits-=8;value&=(1<<bits)-1;}
   }
   return Buffer.from(out);
 }
