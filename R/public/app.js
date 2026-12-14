@@ -1304,6 +1304,18 @@ document.addEventListener('click', async (e) => {
   }
   const d = t.dataset;
   try {
+    if(d.commentReply!==undefined){
+      e.preventDefault();e.stopPropagation();setCommentReply(d.commentReply,d.commentAuthor);return;
+    }
+    if(d.commentReplyClear!==undefined){
+      e.preventDefault();e.stopPropagation();clearCommentReply(t.closest('form'));return;
+    }
+    if(d.commentLike!==undefined){
+      e.preventDefault();e.stopPropagation();await toggleCommentAction(t,'like');return;
+    }
+    if(d.commentRepost!==undefined){
+      e.preventDefault();e.stopPropagation();await toggleCommentAction(t,'repost');return;
+    }
     if(t.matches('[data-n="home"]')){
       e.preventDefault();
       homeTab='all';
