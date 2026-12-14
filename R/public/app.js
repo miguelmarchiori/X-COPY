@@ -534,8 +534,9 @@ function renderProfile(data, version) {
     (a.is_me ? '<button class="btn ghost" data-act="edit">Editar perfil</button>' :
       '<a class="btn ghost" href="#/messages/' + esc(a.handle) + '" aria-label="Enviar mensagem">' + ic('mail') + '</a>' +
       '<button class="btn ' + (a.is_following ? 'on' : '') + '" data-follow="' + esc(a.handle) + '">' + (a.is_following ? 'Seguindo' : 'Seguir') + '</button>') +
-    '</div></div><h2>' + esc(a.name) + '</h2><div class="mu">@' + esc(a.handle) + '</div>' +
+    '</div></div><h2 class="profile-name">' + esc(a.name) + (a.verified ? ' <span class="profile-verified" title="Conta verificada">✓</span>' : '') + '</h2><div class="mu">@' + esc(a.handle) + '</div>' +
     (a.bio ? '<p class="profile-bio">' + esc(a.bio) + '</p>' : '') +
+    ((a.location || a.website) ? '<div class="profile-extra">' + (a.location ? '<span>⌖ ' + esc(a.location) + '</span>' : '') + (a.website ? '<a href="' + esc(a.website) + '" target="_blank" rel="noopener noreferrer">↗ ' + esc(a.website.replace(/^https?:\\/\\//i, "").replace(/\\/$/, "")) + '</a>' : '') + '</div>' : '') +
     '<p class="mu profile-joined">Entrou em ' + when(a.created_at).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' }) + '</p>' +
     '<div class="stats profile-stats">' +
       '<button type="button" class="profile-stat" data-follow-list="following" data-follow-owner="' + esc(a.handle) + '" data-follow-name="' + esc(a.name) + '"><b>' + a.following + '</b> seguindo</button>' +
@@ -704,6 +705,10 @@ async function editForm(preserveDraft = false) {
   if(version!==viewVersion)return;
   const name=editTextDraft.name ?? a.name ?? cur().name;
   const bio=editTextDraft.bio ?? a.bio ?? '';
+  const location=editTextDraft.location ?? a.location ?? '';
+  const website=editTextDraft.website ?? a.website ?? '';
+  const birthDate=editTextDraft.birth_date ?? a.birth_date ?? '';
+  const profileTheme=editTextDraft.profile_theme ?? a.profile_theme ?? '';
   const avatarUrl=Object.hasOwn(editMediaDraft,'avatar') ? (editMediaDraft.avatar || '') : (a.avatar_url || '');
   const bannerUrl=Object.hasOwn(editMediaDraft,'banner') ? (editMediaDraft.banner || '') : (a.banner_url || '');
   const avatarHtml=av({...a,avatar_url:avatarUrl},'lg');
@@ -745,8 +750,32 @@ async function editForm(preserveDraft = false) {
           <textarea id="edit-bio" name="bio" maxlength="160" rows="4" placeholder="Fale um pouco sobre você">${esc(bio)}</textarea>
           <small class="edit-field-count"><span id="edit-bio-count">${String(bio).length}</span>/160</small>
         </label>
+        <label class="edit-profile-field">
+          <span>Localização</span>
+          <input name="location" maxlength="60" value="\${esc(location)}" placeholder="Cidade, país">
+        </label>
+        <label class="edit-profile-field">
+          <span>Site</span>
+          <input name="website" type="url" maxlength="200" value="\${esc(website)}" placeholder="https://exemplo.com">
+        </label>
+        <label class="edit-profile-field">
+          <span>Data de nascimento</span>
+          <input name="birth_date" type="date" value="\${esc(birthDate ? String(birthDate).slice(0,10) : '')}">
+          <small class="mu">A data não aparece publicamente no perfil.</small>
+        </label>
+        <label class="edit-profile-field">
+          <span>Cor de destaque</span>
+          <select name="profile_theme">
+            <option value="" \${!profileTheme?'selected':''}>Padrão do R</option>
+            <option value="#1D9BF0" \${profileTheme==='#1D9BF0'?'selected':''}>Azul</option>
+            <option value="#7856FF" \${profileTheme==='#7856FF'?'selected':''}>Roxo</option>
+            <option value="#00BA7C" \${profileTheme==='#00BA7C'?'selected':''}>Verde</option>
+            <option value="#F91880" \${profileTheme==='#F91880'?'selected':''}>Rosa</option>
+            <option value="#FF7A00" \${profileTheme==='#FF7A00'?'selected':''}>Laranja</option>
+          </select>
+        </label>
       </div>
-      <p class="edit-profile-hint">Essas informações aparecem publicamente no seu perfil.</p>
+      <p class="edit-profile-hint">Essas informações aparecem publicamente no seu perfil. A data de nascimento é privada.</p>
       <div class="err edit-profile-error" role="alert"></div>
     </div>
   </form>`);
@@ -853,6 +882,7 @@ document.addEventListener('input', (e) => {
   if(e.target.form?.id==='edit-profile-form'){
     if(e.target.name==='name'){editTextDraft.name=e.target.value;const n=$('#edit-name-count');if(n)n.textContent=e.target.value.length;}
     if(e.target.name==='bio'){editTextDraft.bio=e.target.value;const n=$('#edit-bio-count');if(n)n.textContent=e.target.value.length;}
+    if(['location','website','birth_date','profile_theme'].includes(e.target.name))editTextDraft[e.target.name]=e.target.value;
   }
   if (e.target.id === 'pt') { const counter = $('#cnt'); if (counter) counter.textContent = 280 - e.target.value.length; }
   if (e.target.matches('textarea[name="body"]') && ['post','comment','detail-comment'].includes(e.target.form?.dataset.form)) updateMentionSuggestions(e.target);
@@ -950,7 +980,7 @@ document.addEventListener('change',async e=>{
   const input=e.target.closest('[data-media]');if(!input||!input.files?.[0])return;
   const file=input.files[0],type=input.dataset.media;
   if(input.form?.id==='edit-profile-form'){
-    editTextDraft={name:$('#edit-name')?.value??'',bio:$('#edit-bio')?.value??''};
+    editTextDraft={name:$('#edit-name')?.value??'',bio:$('#edit-bio')?.value??'',location:$('[name=location]')?.value??'',website:$('[name=website]')?.value??'',birth_date:$('[name=birth_date]')?.value??'',profile_theme:$('[name=profile_theme]')?.value??''};
   }
   if(file.size>8*1024*1024){alert('A imagem deve ter no máximo 8 MB.');input.value='';return}
   if(!/^image\/(jpeg|png|webp|gif)$/.test(file.type)){alert('Formato de imagem não suportado.');input.value='';return}
