@@ -358,7 +358,7 @@ app.get('/api/groups/:id',auth,async(req,res)=>{
   if(!group)return fail(res,404,'Grupo não encontrado');
   await q('UPDATE group_members SET last_read_at=NOW() WHERE group_id=$1 AND account_id=$2',[id,req.me.id]);
   const [members,messages]=await Promise.all([
-    q('SELECT a.id,a.handle,a.name,a.color,a.avatar_url,gm.role FROM group_members gm JOIN accounts a ON a.id=gm.account_id WHERE gm.group_id=$1 ORDER BY CASE WHEN gm.role=\\'owner\\' THEN 0 ELSE 1 END,a.name',[id]),
+    q('SELECT a.id,a.handle,a.name,a.color,a.avatar_url,gm.role FROM group_members gm JOIN accounts a ON a.id=gm.account_id WHERE gm.group_id=$1 ORDER BY CASE WHEN gm.role=\'owner\' THEN 0 ELSE 1 END,a.name',[id]),
     q("SELECT m.id,m.body,m.attachment_url,m.created_at,m.deleted_at,m.sender_id,a.handle,a.name,a.color,a.avatar_url,(m.sender_id=$2) mine,parent.body reply_to_body,COALESCE(r.items,'[]'::json) reactions FROM group_messages m JOIN accounts a ON a.id=m.sender_id LEFT JOIN group_messages parent ON parent.id=m.reply_to_id LEFT JOIN LATERAL (SELECT json_agg(json_build_object('emoji',gmr.emoji,'account_id',gmr.account_id)) items FROM group_message_reactions gmr WHERE gmr.message_id=m.id) r ON true WHERE m.group_id=$1 ORDER BY m.id DESC LIMIT 200",[id,req.me.id])
   ]);
   res.set('Cache-Control','private, no-store');res.json({group,members:members.rows,messages:messages.rows.reverse()});
@@ -375,7 +375,7 @@ app.post('/api/groups/:id/messages',auth,async(req,res)=>{
 app.delete('/api/groups/:id/messages/:messageId',auth,async(req,res)=>{
   const id=String(req.params.id||''),messageId=String(req.params.messageId||'');
   if(!/^\d+$/.test(id)||! /^\d+$/.test(messageId))return fail(res,404,'Mensagem não encontrada');
-  const result=await q('UPDATE group_messages m SET body=\\'\\',attachment_url=NULL,deleted_at=NOW() WHERE m.id=$1 AND m.group_id=$2 AND m.sender_id=$3 AND EXISTS(SELECT 1 FROM group_members gm WHERE gm.group_id=m.group_id AND gm.account_id=$3) AND m.deleted_at IS NULL RETURNING m.id',[messageId,id,req.me.id]);
+  const result=await q('UPDATE group_messages m SET body=\'\',attachment_url=NULL,deleted_at=NOW() WHERE m.id=$1 AND m.group_id=$2 AND m.sender_id=$3 AND EXISTS(SELECT 1 FROM group_members gm WHERE gm.group_id=m.group_id AND gm.account_id=$3) AND m.deleted_at IS NULL RETURNING m.id',[messageId,id,req.me.id]);
   if(!result.rowCount)return fail(res,404,'Mensagem não encontrada');
   res.json({ok:true});
 });
