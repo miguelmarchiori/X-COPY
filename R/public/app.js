@@ -768,7 +768,7 @@ async function chat(handle, version = viewVersion) {
         current.insertAdjacentHTML('beforeend',update.messages.map(renderMessage).join(''));
         cursor=String(update.latest_id||cursor);
         if(nearBottom)current.scrollTop=current.scrollHeight;
-        const bubbles=$('.bub[data-message-id]',current);
+        const bubbles=$$('.bub[data-message-id]',current);
         while(bubbles.length>150){
           const removed=bubbles.shift();
           const removedId=Number(removed.dataset.messageId);
@@ -858,7 +858,7 @@ async function groupChat(id,version=viewVersion){
         current.querySelector('.empty')?.remove();
         current.insertAdjacentHTML('beforeend',update.messages.map(renderMessage).join(''));
         if(nearBottom)current.scrollTop=current.scrollHeight;
-        const bubbles=$('.bub[data-message-id]',current);while(bubbles.length>150)bubbles.shift().remove();
+        const bubbles=$$('.bub[data-message-id]',current);while(bubbles.length>150)bubbles.shift().remove();
       }
       (update.updates||[]).forEach(message=>{const existing=current.querySelector('.bub[data-message-id="'+message.id+'"]');if(existing)existing.outerHTML=renderMessage(message);});
       cursor=String(update.latest_id||cursor);
