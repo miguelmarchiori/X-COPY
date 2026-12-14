@@ -695,3 +695,15 @@ dialog.follow-list-dialog::backdrop{background:#000B;backdrop-filter:blur(3px)}
 .feature-history-values .mu{color:var(--mu)}
 .feature-item form select{width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--tx);margin-top:5px}
 .feature-item form button{margin-top:7px}
+
+
+.feature-search{display:grid;gap:12px;padding:12px 16px}
+.feature-search-filters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.feature-search-filters label{display:flex;flex-direction:column;gap:4px;color:var(--mu);font-size:11px}
+.feature-search-filters select,.feature-search-filters input{min-width:0;width:100%;border:1px solid var(--line);border-radius:9px;padding:8px;background:var(--bg);color:var(--tx);font:inherit;font-size:12px}
+.feature-profile-tabs{display:flex;border-bottom:1px solid var(--line)}
+.feature-profile-tabs button{flex:1;min-height:48px;font-size:13px;font-weight:650;color:var(--mu);border-bottom:2px solid transparent}
+.feature-profile-tabs button:hover{background:var(--hover);color:var(--tx)}
+.feature-profile-tabs button.active{color:var(--tx);border-color:var(--profile-accent,#1d9bf0)}
+.feature-profile-posts{min-height:60px}
+@media(max-width:620px){.feature-search-filters{grid-template-columns:repeat(2,minmax(0,1fr))}}
