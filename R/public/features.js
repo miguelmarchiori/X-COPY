@@ -12,7 +12,7 @@
   };
   const dlg=$('#dlg');
   let me=null,pinnedId=null,observer=null,meLoading=false;
-  const pinnedLoaded=new Set();
+  const pinnedLoaded=new WeakSet();
   async function ensureMe(){if(me||meLoading)return;meLoading=true;await loadMe();meLoading=false;if(me)scan();}
   const open=(title,content)=>{
     dlg.className='feature-dialog';
@@ -160,8 +160,8 @@
   }
   async function applyPinned(handle){
     const wrapper=$('#profile-feature-posts');
-    if(!wrapper||!handle||pinnedLoaded.has(handle))return;
-    pinnedLoaded.add(handle);
+    if(!wrapper||!handle||pinnedLoaded.has(wrapper))return;
+    pinnedLoaded.add(wrapper);
     $('.feature-pinned-post',wrapper).forEach(card=>{card.classList.remove('feature-pinned-post');$('.feature-pinned-label',card)?.remove();});
     const result=await api('/pinned/'+encodeURIComponent(handle));
     if(!result.post?.id)return;
@@ -256,7 +256,7 @@
       }
       if(target.hasAttribute('data-feature-pin')){
         const result=await api('/posts/'+target.dataset.featurePin+'/pin','POST');pinnedId=result.pinned?target.dataset.featurePin:'';
-        target.textContent=result.pinned?'Desafixar':'Fixar';const h=decodeURIComponent(location.hash.slice(4).split('/')[0]||'');pinnedLoaded.delete(h);await applyPinned(h);return;
+        target.textContent=result.pinned?'Desafixar':'Fixar';const h=decodeURIComponent(location.hash.slice(4).split('/')[0]||''),wrapper=$('#profile-feature-posts');if(wrapper)pinnedLoaded.delete(wrapper);await applyPinned(h);return;
       }
       if(target.hasAttribute('data-feature-report-post')){await report('post',target.dataset.featureReportPost);return;}
       if(target.hasAttribute('data-feature-likes')){await interactionDialog(target.dataset.featureLikes,'likes');return;}
