@@ -230,7 +230,7 @@ async function route() {
     const on = l.dataset.n === seg && (seg !== 'u' || arg === cur().handle);
     on ? l.setAttribute('aria-current', 'page') : l.removeAttribute('aria-current');
   });
-  const v = { home, search, messages, u: profile, post: postDetail, notifications: notificationsPage }[seg] || home;
+  const v = { home, search, messages, u: profile, post: postDetail, notifications: notificationsPage, group: groupChat }[seg] || home;
   try { await v(arg, version); }
   catch (e) { const view = $('#view'); if (version === viewVersion && view?.isConnected) view.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
   if (version === viewVersion) {
@@ -658,13 +658,16 @@ async function notificationsPage(_arg, version = viewVersion) {
 }
 async function messages(handle, version = viewVersion) {
   if (handle) return chat(handle, version);
-  const l = await api('/api/dm');
-  const view = $('#view'); if (version !== viewVersion || !view?.isConnected) return;
-  view.innerHTML = `${head('Mensagens')}
-    <form class="search" data-form="dmgo" style="display:flex;gap:8px"><label style="position:absolute;left:-9999px" for="dh">@usuário</label>
-      <input class="input" id="dh" name="handle" placeholder="Nova conversa: @usuário" autocapitalize="none"><button class="btn">Abrir</button></form>
-    <div class="err" role="alert" style="padding:0 16px"></div>
-    ${l.length ? l.map((c) => `<a class="row" href="#/messages/${esc(c.handle)}">${av(c)}<div class="pb"><b>${esc(c.name)}</b> <span class="mu">@${esc(c.handle)} · ${ago(c.created_at)}</span><p class="mu" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.body)}</p></div></a>`).join('') : '<div class="empty">Nenhuma conversa ainda. Abra uma pelo @usuário.</div>'}`;
+  const [direct,groups]=await Promise.all([api('/api/dm'),api('/api/groups')]);
+  const view=$('#view');if(version!==viewVersion||!view?.isConnected)return;
+  const directRows=direct.map(c=>'<a class="row" href="#/messages/'+esc(c.handle)+'">'+av(c)+'<div class="pb"><b>'+esc(c.name)+'</b> <span class="mu">@'+esc(c.handle)+' · '+ago(c.created_at)+'</span>'+(c.is_online?'<span class="dm-online"> · Online</span>':'')+'<p class="mu" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(c.body||'')+'</p></div>'+(c.unread_count?'<b class="dm-unread">'+c.unread_count+'</b>':'')+'</a>').join('');
+  const groupRows=(groups.items||[]).map(g=>'<a class="row" href="#/group/'+g.id+'"><div class="group-avatar">👥</div><div class="pb"><b>'+esc(g.name)+'</b><span class="mu">'+g.member_count+' participantes · '+ago(g.last_message_at||g.created_at)+'</span><p class="mu">'+esc(g.last_body||'Grupo criado')+'</p></div></a>').join('');
+  view.innerHTML=head('Mensagens')+
+    '<form class="search" data-form="dmgo" style="display:flex;gap:8px"><label style="position:absolute;left:-9999px" for="dh">@usuário</label><input class="input" id="dh" name="handle" placeholder="Nova conversa: @usuário" autocapitalize="none"><button class="btn">Abrir</button></form>'+
+    '<form class="feature-group-create" data-form="dmgroup"><input name="name" maxlength="60" placeholder="Nome do grupo" required><input name="handles" placeholder="Participantes: @ana, @joao" required><button class="btn">Criar grupo</button></form>'+
+    '<div class="err" role="alert" style="padding:0 16px"></div>'+
+    '<h2 class="dm-section-title">Grupos</h2>'+(groupRows||'<div class="empty">Nenhum grupo ainda.</div>')+
+    '<h2 class="dm-section-title">Mensagens diretas</h2>'+(directRows||'<div class="empty">Nenhuma conversa ainda. Abra uma pelo @usuário.</div>');
 }
 async function chat(handle, version = viewVersion) {
   const draw = async (first) => {
@@ -698,6 +701,20 @@ async function chat(handle, version = viewVersion) {
   if(version===viewVersion)timer=setInterval(()=>draw(false).catch(()=>{}),5000);
 }
 
+async function groupChat(id,version=viewVersion){
+  const draw=async(first)=>{
+    const data=await api('/api/groups/'+encodeURIComponent(id));
+    const view=$('#view');if(version!==viewVersion||!view?.isConnected)return;
+    const signature=data.messages.map(m=>m.id+':'+(m.deleted_at||'')+':'+JSON.stringify(m.reactions||[])).join('|');
+    const current=$('#group-msgs');if(!first&&current&&current.dataset.check===signature)return;
+    const html=data.messages.map(m=>'<div class="bub '+(m.mine?'me':'')+'" data-message-id="'+m.id+'">'+(m.mine?'':'<b class="group-sender">'+esc(m.name)+'</b>')+(m.deleted_at?'<i>Mensagem apagada</i>':esc(m.body))+(m.attachment_url&&!m.deleted_at?'<img class="dm-attachment" src="'+esc(m.attachment_url)+'" alt="Imagem enviada">':'')+'<small>'+ago(m.created_at)+'</small></div>').join('');
+    view.innerHTML=head(esc(data.group.name)+' <span class="mu group-members-label">'+data.members.length+' participantes</span>','#/messages')+
+      '<div class="chat group-chat" data-group-id="'+esc(id)+'"><div class="msgs" id="group-msgs" data-check="'+esc(signature)+'" aria-live="polite">'+(html||'<div class="empty">Comece a conversa.</div>')+'</div>'+
+      '<form class="send group-send" data-form="group-send" data-group="'+esc(id)+'"><label class="dm-attachment-pick">＋<input type="file" name="attachmentFile" accept="image/png,image/jpeg,image/webp" hidden></label><input class="input" name="body" maxlength="1000" autocomplete="off" placeholder="Mensagem para o grupo"><button class="btn" aria-label="Enviar">'+ic('send')+'</button></form></div>';
+    const box=$('#group-msgs');if(box)box.scrollTop=box.scrollHeight;
+  };
+  await draw(true);if(version===viewVersion)timer=setInterval(()=>draw(false).catch(()=>{}),5000);
+}
 async function showComments(id) {
   const comments = await api(`/api/posts/${id}/comments`);
   const post = document.querySelector(`[data-comment="${id}"]`)?.closest('.post');
@@ -821,6 +838,8 @@ const forms = {
     dlg.close();
     await refreshMe();
   },
+  dmgroup: async (d) => { const handles=String(d.handles||'').split(/[\\s,;]+/).map(x=>x.replace(/^@/,'')).filter(Boolean);const group=await api('/api/groups','POST',{name:d.name,handles});location.hash='#/group/'+group.id; },
+  'group-send': async (d,f) => { const file=f.querySelector('[name="attachmentFile"]')?.files?.[0];if(file){if(!/^image\\/(png|jpeg|webp)$/.test(file.type)||file.size>2300000)throw Error('Use PNG, JPG ou WebP de até 2,3 MB.');d.attachment=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result||''));reader.onerror=()=>reject(Error('Falha ao ler imagem.'));reader.readAsDataURL(file);});}delete d.attachmentFile;await api('/api/groups/'+f.dataset.group+'/messages','POST',d);if(f.isConnected){f.reset();const box=$('#group-msgs');if(box)box.dataset.check='';clearInterval(timer);await groupChat(f.dataset.group,viewVersion);} },
   dmgo: async (d, f) => { const h = d.handle.trim().replace(/^@/, '').toLowerCase(); await api('/api/dm/' + encodeURIComponent(h)); if (f.isConnected) location.hash = '#/messages/' + h; },
   send: async (d, f) => {
     const file=f.querySelector('[name="attachmentFile"]')?.files?.[0];
