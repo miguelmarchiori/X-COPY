@@ -127,6 +127,228 @@ module.exports = (app, auth, q, fail) => {
     await q('DELETE FROM list_members m USING accounts a WHERE m.account_id=a.id AND m.list_id=$1 AND a.handle=$2',[id,handle(req.params.handle)]);res.json({ok:true});
   });
 
+
+  app.get('/api/features/search',auth,async(req,res)=>{
+    const term=String(req.query.q||'').trim().slice(0,80);
+    const type=['all','people','posts'].includes(req.query.type)?req.query.type:'all';
+    const media=['all','image','text'].includes(req.query.media)?req.query.media:'all';
+    const from=String(req.query.from||''),to=String(req.query.to||'');
+    if(!term)return res.json({accounts:[],posts:[]});
+    const pattern='%'+term.replace(/[%_]/g,'')+'%';
+    const accountQuery=type==='posts'?Promise.resolve({rows:[]}):q("SELECT handle,name,color,bio,avatar_url FROM accounts WHERE (handle ILIKE $1 OR name ILIKE $1) AND NOT EXISTS(SELECT 1 FROM account_relations ar WHERE ar.account_id=$2 AND ar.target_id=accounts.id AND ar.kind IN ('block','mute')) ORDER BY name LIMIT 20",[pattern,req.me.id]);
+    const params=[pattern],conditions=["p.body ILIKE $2","NOT EXISTS(SELECT 1 FROM account_relations ar WHERE ar.account_id=$1 AND ar.target_id=p.account_id AND ar.kind IN ('block','mute'))"];
+    if(media==='image')conditions.push('p.image_url IS NOT NULL');
+    if(media==='text')conditions.push('p.image_url IS NULL');
+    if(from){
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(from))return fail(res,400,'Data inicial inválida');
+      params.push(from);conditions.push('p.created_at >= 
+    const r=await q("SELECT tag,COUNT(*)::int AS posts FROM (SELECT lower(m[1]) AS tag FROM posts p CROSS JOIN LATERAL regexp_matches(p.body,'#([[:alnum:]_]{2,30})','g') AS m WHERE p.created_at>NOW()-INTERVAL '7 days') tags GROUP BY tag ORDER BY posts DESC,tag LIMIT 12");
+    res.json({items:r.rows});
+  });
+  app.get('/api/features/hashtag/:tag',auth,async(req,res)=>{
+    const tag=String(req.params.tag||'').toLowerCase().replace(/^#/,'');if(!/^[a-z0-9_]{2,30}$/.test(tag))return fail(res,400,'Hashtag inválida');
+    const r=await q("SELECT p.id,p.body,(p.image_url IS NOT NULL) AS has_image,p.created_at,a.handle,a.name,a.color,a.avatar_url FROM posts p JOIN accounts a ON a.id=p.account_id WHERE p.body ILIKE $1 ORDER BY p.created_at DESC,p.id DESC LIMIT 50",['%#'+tag+'%']);res.json({tag,items:r.rows});
+  });
+
+  app.get('/api/features/settings',auth,async(req,res)=>{
+    const row=(await q('SELECT is_private,theme,font,show_sensitive FROM account_settings WHERE account_id=$1',[req.me.id])).rows[0];
+    res.json(row||{is_private:false,theme:'dark',font:'default',show_sensitive:false});
+  });
+  app.patch('/api/features/settings',auth,async(req,res)=>{
+    const old=(await q('SELECT is_private,theme,font,show_sensitive FROM account_settings WHERE account_id=$1',[req.me.id])).rows[0]||{is_private:false,theme:'dark',font:'default',show_sensitive:false};
+    const next={is_private:typeof req.body.is_private==='boolean'?req.body.is_private:old.is_private,show_sensitive:typeof req.body.show_sensitive==='boolean'?req.body.show_sensitive:old.show_sensitive,theme:['dark','light','system'].includes(req.body.theme)?req.body.theme:old.theme,font:['default','serif','mono'].includes(req.body.font)?req.body.font:old.font};
+    const r=await q('INSERT INTO account_settings(account_id,is_private,theme,font,show_sensitive) VALUES($1,$2,$3,$4,$5) ON CONFLICT(account_id) DO UPDATE SET is_private=EXCLUDED.is_private,theme=EXCLUDED.theme,font=EXCLUDED.font,show_sensitive=EXCLUDED.show_sensitive RETURNING is_private,theme,font,show_sensitive',[req.me.id,next.is_private,next.theme,next.font,next.show_sensitive]);res.json(r.rows[0]);
+  });
+
+  app.post('/api/features/reports',auth,async(req,res)=>{
+    const kind=String(req.body.kind||''),targetId=validId(req.body.targetId),reason=String(req.body.reason||'').trim().slice(0,300);
+    if(!['post','account','comment'].includes(kind)||!targetId||!reason)return fail(res,400,'Informe o conteúdo e o motivo da denúncia');
+    const table=kind==='post'?'posts':kind==='comment'?'comments':'accounts';
+    if(!(await q('SELECT 1 FROM '+table+' WHERE id=$1',[targetId])).rowCount)return fail(res,404,'Conteúdo não encontrado');
+    await q('INSERT INTO reports(reporter_id,target_kind,target_id,reason) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING',[req.me.id,kind,targetId,reason]);res.json({ok:true});
+  });
+  app.get('/api/features/admin/reports',auth,async(req,res)=>{
+    if(!admin(req.me.handle))return fail(res,403,'Acesso restrito à administração');
+    const r=await q('SELECT r.id,r.target_kind,r.target_id,r.reason,r.status,r.created_at,a.handle AS reporter FROM reports r JOIN accounts a ON a.id=r.reporter_id ORDER BY r.created_at DESC LIMIT 200');res.json({items:r.rows});
+  });
+
+
+  for (const interaction of ['likes','reposts']) {
+    app.get('/api/features/posts/:id/' + interaction, auth, async (req,res) => {
+      const postId = validId(req.params.id);
+      if (!postId) return fail(res,400,'Publicação inválida');
+      if (!(await q('SELECT 1 FROM posts WHERE id=$1',[postId])).rowCount) return fail(res,404,'Publicação não encontrada');
+      const table = interaction === 'likes' ? 'likes' : 'reposts';
+      const rows = await q('SELECT a.handle,a.name,a.color,a.avatar_url FROM ' + table + ' x JOIN accounts a ON a.id=x.account_id WHERE x.post_id=$1 ORDER BY x.account_id DESC LIMIT 100',[postId]);
+      res.set('Cache-Control','private, no-store');
+      res.json({items:rows.rows,kind:interaction});
+    });
+  }
+
+
+  app.get('/api/features/admin/status',auth,async(req,res)=>res.json({is_admin:admin(req.me.handle)}));
+  app.get('/api/features/profile-history/:handle',auth,async(req,res)=>{
+    const h=handle(req.params.handle);
+    if(!validHandle(h))return fail(res,400,'Perfil inválido');
+    const account=(await q('SELECT id FROM accounts WHERE handle=$1',[h])).rows[0];
+    if(!account)return fail(res,404,'Perfil não encontrado');
+    const rows=await q("SELECT field,old_value,new_value,created_at FROM profile_history WHERE account_id=$1 AND field<>'verified' ORDER BY created_at DESC LIMIT 30",[account.id]);
+    res.set('Cache-Control','private, no-store');
+    res.json({items:rows.rows});
+  });
+  app.post('/api/features/admin/accounts/:handle/verification',auth,async(req,res)=>{
+    if(!admin(req.me.handle))return fail(res,403,'Acesso restrito à administração');
+    if(typeof req.body.verified!=='boolean')return fail(res,400,'Estado do selo inválido');
+    const h=handle(req.params.handle);
+    const account=(await q('SELECT id,verified FROM accounts WHERE handle=$1',[h])).rows[0];
+    if(!account)return fail(res,404,'Conta não encontrada');
+    if(Boolean(account.verified)!==req.body.verified){
+      await q('UPDATE accounts SET verified=$1 WHERE id=$2',[req.body.verified,account.id]);
+      await q('INSERT INTO profile_history(account_id,field,old_value,new_value) VALUES($1,$2,$3,$4)',[account.id,'verified',String(Boolean(account.verified)),String(req.body.verified)]);
+    }
+    res.json({ok:true,verified:req.body.verified});
+  });
+  app.patch('/api/features/admin/reports/:id',auth,async(req,res)=>{
+    if(!admin(req.me.handle))return fail(res,403,'Acesso restrito à administração');
+    const id=validId(req.params.id),status=String(req.body.status||'');
+    if(!id||!['reviewing','resolved','dismissed'].includes(status))return fail(res,400,'Estado da denúncia inválido');
+    const r=await q('UPDATE reports SET status=$1 WHERE id=$2 RETURNING id,status',[status,id]);
+    if(!r.rowCount)return fail(res,404,'Denúncia não encontrada');
+    res.json(r.rows[0]);
+  });
+
+  app.get('/api/features/export',auth,async(req,res)=>{
+    const uid=req.s.user_id;
+    const [accounts,posts,follows,likes,comments,bookmarks,messages,drafts,scheduled]=await Promise.all([
+      q('SELECT id,handle,name,bio,color,avatar_url,banner_url,created_at FROM accounts WHERE user_id=$1 ORDER BY id',[uid]),
+      q('SELECT p.id,p.account_id,p.body,p.created_at FROM posts p JOIN accounts a ON a.id=p.account_id WHERE a.user_id=$1 ORDER BY p.id',[uid]),
+      q('SELECT f.follower_id,f.followed_id FROM follows f JOIN accounts a ON a.id=f.follower_id WHERE a.user_id=$1 OR f.followed_id IN (SELECT id FROM accounts WHERE user_id=$1)',[uid]),
+      q('SELECT l.account_id,l.post_id FROM likes l JOIN accounts a ON a.id=l.account_id WHERE a.user_id=$1',[uid]),
+      q('SELECT c.id,c.account_id,c.post_id,c.body,c.created_at FROM comments c JOIN accounts a ON a.id=c.account_id WHERE a.user_id=$1',[uid]),
+      q('SELECT b.account_id,b.post_id,b.created_at FROM bookmarks b JOIN accounts a ON a.id=b.account_id WHERE a.user_id=$1',[uid]),
+      q('SELECT m.from_id,m.to_id,m.body,m.created_at FROM messages m WHERE m.from_id IN (SELECT id FROM accounts WHERE user_id=$1) OR m.to_id IN (SELECT id FROM accounts WHERE user_id=$1) ORDER BY m.id',[uid]),
+      q('SELECT d.account_id,d.body,d.created_at FROM drafts d JOIN accounts a ON a.id=d.account_id WHERE a.user_id=$1',[uid]),
+      q('SELECT s.account_id,s.body,s.publish_at,s.created_at FROM scheduled_posts s JOIN accounts a ON a.id=s.account_id WHERE a.user_id=$1',[uid])
+    ]);
+    res.setHeader('Content-Disposition','attachment; filename="r-dados-pessoais.json"');res.setHeader('Cache-Control','private, no-store');
+    res.json({exported_at:new Date().toISOString(),accounts:accounts.rows,posts:posts.rows,follows:follows.rows,likes:likes.rows,comments:comments.rows,bookmarks:bookmarks.rows,messages:messages.rows,drafts:drafts.rows,scheduled_posts:scheduled.rows});
+  });
+};
++(params.length+1)+'::date');
+    }
+    if(to){
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(to))return fail(res,400,'Data final inválida');
+      params.push(to);conditions.push('p.created_at < (
+    const r=await q("SELECT tag,COUNT(*)::int AS posts FROM (SELECT lower(m[1]) AS tag FROM posts p CROSS JOIN LATERAL regexp_matches(p.body,'#([[:alnum:]_]{2,30})','g') AS m WHERE p.created_at>NOW()-INTERVAL '7 days') tags GROUP BY tag ORDER BY posts DESC,tag LIMIT 12");
+    res.json({items:r.rows});
+  });
+  app.get('/api/features/hashtag/:tag',auth,async(req,res)=>{
+    const tag=String(req.params.tag||'').toLowerCase().replace(/^#/,'');if(!/^[a-z0-9_]{2,30}$/.test(tag))return fail(res,400,'Hashtag inválida');
+    const r=await q("SELECT p.id,p.body,(p.image_url IS NOT NULL) AS has_image,p.created_at,a.handle,a.name,a.color,a.avatar_url FROM posts p JOIN accounts a ON a.id=p.account_id WHERE p.body ILIKE $1 ORDER BY p.created_at DESC,p.id DESC LIMIT 50",['%#'+tag+'%']);res.json({tag,items:r.rows});
+  });
+
+  app.get('/api/features/settings',auth,async(req,res)=>{
+    const row=(await q('SELECT is_private,theme,font,show_sensitive FROM account_settings WHERE account_id=$1',[req.me.id])).rows[0];
+    res.json(row||{is_private:false,theme:'dark',font:'default',show_sensitive:false});
+  });
+  app.patch('/api/features/settings',auth,async(req,res)=>{
+    const old=(await q('SELECT is_private,theme,font,show_sensitive FROM account_settings WHERE account_id=$1',[req.me.id])).rows[0]||{is_private:false,theme:'dark',font:'default',show_sensitive:false};
+    const next={is_private:typeof req.body.is_private==='boolean'?req.body.is_private:old.is_private,show_sensitive:typeof req.body.show_sensitive==='boolean'?req.body.show_sensitive:old.show_sensitive,theme:['dark','light','system'].includes(req.body.theme)?req.body.theme:old.theme,font:['default','serif','mono'].includes(req.body.font)?req.body.font:old.font};
+    const r=await q('INSERT INTO account_settings(account_id,is_private,theme,font,show_sensitive) VALUES($1,$2,$3,$4,$5) ON CONFLICT(account_id) DO UPDATE SET is_private=EXCLUDED.is_private,theme=EXCLUDED.theme,font=EXCLUDED.font,show_sensitive=EXCLUDED.show_sensitive RETURNING is_private,theme,font,show_sensitive',[req.me.id,next.is_private,next.theme,next.font,next.show_sensitive]);res.json(r.rows[0]);
+  });
+
+  app.post('/api/features/reports',auth,async(req,res)=>{
+    const kind=String(req.body.kind||''),targetId=validId(req.body.targetId),reason=String(req.body.reason||'').trim().slice(0,300);
+    if(!['post','account','comment'].includes(kind)||!targetId||!reason)return fail(res,400,'Informe o conteúdo e o motivo da denúncia');
+    const table=kind==='post'?'posts':kind==='comment'?'comments':'accounts';
+    if(!(await q('SELECT 1 FROM '+table+' WHERE id=$1',[targetId])).rowCount)return fail(res,404,'Conteúdo não encontrado');
+    await q('INSERT INTO reports(reporter_id,target_kind,target_id,reason) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING',[req.me.id,kind,targetId,reason]);res.json({ok:true});
+  });
+  app.get('/api/features/admin/reports',auth,async(req,res)=>{
+    if(!admin(req.me.handle))return fail(res,403,'Acesso restrito à administração');
+    const r=await q('SELECT r.id,r.target_kind,r.target_id,r.reason,r.status,r.created_at,a.handle AS reporter FROM reports r JOIN accounts a ON a.id=r.reporter_id ORDER BY r.created_at DESC LIMIT 200');res.json({items:r.rows});
+  });
+
+
+  for (const interaction of ['likes','reposts']) {
+    app.get('/api/features/posts/:id/' + interaction, auth, async (req,res) => {
+      const postId = validId(req.params.id);
+      if (!postId) return fail(res,400,'Publicação inválida');
+      if (!(await q('SELECT 1 FROM posts WHERE id=$1',[postId])).rowCount) return fail(res,404,'Publicação não encontrada');
+      const table = interaction === 'likes' ? 'likes' : 'reposts';
+      const rows = await q('SELECT a.handle,a.name,a.color,a.avatar_url FROM ' + table + ' x JOIN accounts a ON a.id=x.account_id WHERE x.post_id=$1 ORDER BY x.account_id DESC LIMIT 100',[postId]);
+      res.set('Cache-Control','private, no-store');
+      res.json({items:rows.rows,kind:interaction});
+    });
+  }
+
+
+  app.get('/api/features/admin/status',auth,async(req,res)=>res.json({is_admin:admin(req.me.handle)}));
+  app.get('/api/features/profile-history/:handle',auth,async(req,res)=>{
+    const h=handle(req.params.handle);
+    if(!validHandle(h))return fail(res,400,'Perfil inválido');
+    const account=(await q('SELECT id FROM accounts WHERE handle=$1',[h])).rows[0];
+    if(!account)return fail(res,404,'Perfil não encontrado');
+    const rows=await q("SELECT field,old_value,new_value,created_at FROM profile_history WHERE account_id=$1 AND field<>'verified' ORDER BY created_at DESC LIMIT 30",[account.id]);
+    res.set('Cache-Control','private, no-store');
+    res.json({items:rows.rows});
+  });
+  app.post('/api/features/admin/accounts/:handle/verification',auth,async(req,res)=>{
+    if(!admin(req.me.handle))return fail(res,403,'Acesso restrito à administração');
+    if(typeof req.body.verified!=='boolean')return fail(res,400,'Estado do selo inválido');
+    const h=handle(req.params.handle);
+    const account=(await q('SELECT id,verified FROM accounts WHERE handle=$1',[h])).rows[0];
+    if(!account)return fail(res,404,'Conta não encontrada');
+    if(Boolean(account.verified)!==req.body.verified){
+      await q('UPDATE accounts SET verified=$1 WHERE id=$2',[req.body.verified,account.id]);
+      await q('INSERT INTO profile_history(account_id,field,old_value,new_value) VALUES($1,$2,$3,$4)',[account.id,'verified',String(Boolean(account.verified)),String(req.body.verified)]);
+    }
+    res.json({ok:true,verified:req.body.verified});
+  });
+  app.patch('/api/features/admin/reports/:id',auth,async(req,res)=>{
+    if(!admin(req.me.handle))return fail(res,403,'Acesso restrito à administração');
+    const id=validId(req.params.id),status=String(req.body.status||'');
+    if(!id||!['reviewing','resolved','dismissed'].includes(status))return fail(res,400,'Estado da denúncia inválido');
+    const r=await q('UPDATE reports SET status=$1 WHERE id=$2 RETURNING id,status',[status,id]);
+    if(!r.rowCount)return fail(res,404,'Denúncia não encontrada');
+    res.json(r.rows[0]);
+  });
+
+  app.get('/api/features/export',auth,async(req,res)=>{
+    const uid=req.s.user_id;
+    const [accounts,posts,follows,likes,comments,bookmarks,messages,drafts,scheduled]=await Promise.all([
+      q('SELECT id,handle,name,bio,color,avatar_url,banner_url,created_at FROM accounts WHERE user_id=$1 ORDER BY id',[uid]),
+      q('SELECT p.id,p.account_id,p.body,p.created_at FROM posts p JOIN accounts a ON a.id=p.account_id WHERE a.user_id=$1 ORDER BY p.id',[uid]),
+      q('SELECT f.follower_id,f.followed_id FROM follows f JOIN accounts a ON a.id=f.follower_id WHERE a.user_id=$1 OR f.followed_id IN (SELECT id FROM accounts WHERE user_id=$1)',[uid]),
+      q('SELECT l.account_id,l.post_id FROM likes l JOIN accounts a ON a.id=l.account_id WHERE a.user_id=$1',[uid]),
+      q('SELECT c.id,c.account_id,c.post_id,c.body,c.created_at FROM comments c JOIN accounts a ON a.id=c.account_id WHERE a.user_id=$1',[uid]),
+      q('SELECT b.account_id,b.post_id,b.created_at FROM bookmarks b JOIN accounts a ON a.id=b.account_id WHERE a.user_id=$1',[uid]),
+      q('SELECT m.from_id,m.to_id,m.body,m.created_at FROM messages m WHERE m.from_id IN (SELECT id FROM accounts WHERE user_id=$1) OR m.to_id IN (SELECT id FROM accounts WHERE user_id=$1) ORDER BY m.id',[uid]),
+      q('SELECT d.account_id,d.body,d.created_at FROM drafts d JOIN accounts a ON a.id=d.account_id WHERE a.user_id=$1',[uid]),
+      q('SELECT s.account_id,s.body,s.publish_at,s.created_at FROM scheduled_posts s JOIN accounts a ON a.id=s.account_id WHERE a.user_id=$1',[uid])
+    ]);
+    res.setHeader('Content-Disposition','attachment; filename="r-dados-pessoais.json"');res.setHeader('Cache-Control','private, no-store');
+    res.json({exported_at:new Date().toISOString(),accounts:accounts.rows,posts:posts.rows,follows:follows.rows,likes:likes.rows,comments:comments.rows,bookmarks:bookmarks.rows,messages:messages.rows,drafts:drafts.rows,scheduled_posts:scheduled.rows});
+  });
+};
++(params.length+1)+'::date + INTERVAL \'1 day\')');
+    }
+    if(from&&to&&from>to)return fail(res,400,'O período de datas é inválido');
+    const postQuery=type==='people'?Promise.resolve([]):posts(req.me.id,'WHERE '+conditions.join(' AND '),params);
+    const [accounts,postRows]=await Promise.all([accountQuery,postQuery]);
+    res.set('Cache-Control','private, no-store');
+    res.json({accounts:accounts.rows,posts:postRows});
+  });
+  app.get('/api/features/likes/:handle',auth,async(req,res)=>{
+    const h=handle(req.params.handle);
+    if(!validHandle(h))return fail(res,400,'Perfil inválido');
+    const account=(await q('SELECT id FROM accounts WHERE handle=$1',[h])).rows[0];
+    if(!account)return fail(res,404,'Perfil não encontrado');
+    const rows=await posts(req.me.id,'WHERE p.id IN (SELECT post_id FROM likes WHERE account_id=$2) AND NOT EXISTS(SELECT 1 FROM account_relations ar WHERE ar.account_id=$1 AND ar.target_id=p.account_id AND ar.kind IN (\\'block\\',\\'mute\\'))',[account.id]);
+    res.set('Cache-Control','private, no-store');
+    res.json({items:rows});
+  });
+
   app.get('/api/features/trends',auth,async(req,res)=>{
     const r=await q("SELECT tag,COUNT(*)::int AS posts FROM (SELECT lower(m[1]) AS tag FROM posts p CROSS JOIN LATERAL regexp_matches(p.body,'#([[:alnum:]_]{2,30})','g') AS m WHERE p.created_at>NOW()-INTERVAL '7 days') tags GROUP BY tag ORDER BY posts DESC,tag LIMIT 12");
     res.json({items:r.rows});
