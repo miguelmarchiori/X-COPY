@@ -173,7 +173,7 @@ module.exports = (app, auth, q, fail) => {
     const community=(await q("SELECT c.id,c.name,c.slug,c.description,c.created_at,EXISTS(SELECT 1 FROM community_members m WHERE m.community_id=c.id AND m.account_id=$2) is_member,(SELECT COUNT(*)::int FROM community_members m WHERE m.community_id=c.id) member_count FROM communities c WHERE c.slug=$1",[slug,req.me.id])).rows[0];
     if(!community)return fail(res,404,'Comunidade não encontrada');
     const items=await posts(req.me.id,"WHERE p.id IN (SELECT cp.post_id FROM community_posts cp WHERE cp.community_id=$2) AND NOT EXISTS(SELECT 1 FROM account_relations ar WHERE ar.account_id=$1 AND ar.target_id=p.account_id AND ar.kind IN ('block','mute'))",[community.id]);
-    const members=(await q('SELECT a.handle,a.name,a.color,a.avatar_url,cm.role FROM community_members cm JOIN accounts a ON a.id=cm.account_id WHERE cm.community_id=$1 ORDER BY CASE WHEN cm.role=\\'owner\\' THEN 0 ELSE 1 END,a.name LIMIT 50',[community.id])).rows;
+    const members=(await q("SELECT a.handle,a.name,a.color,a.avatar_url,cm.role FROM community_members cm JOIN accounts a ON a.id=cm.account_id WHERE cm.community_id=$1 ORDER BY CASE WHEN cm.role='owner' THEN 0 ELSE 1 END,a.name LIMIT 50",[community.id])).rows;
     res.set('Cache-Control','private, no-store');res.json({community,members,posts:items});
   });
   app.post('/api/features/communities/:slug/join',auth,async(req,res)=>{
