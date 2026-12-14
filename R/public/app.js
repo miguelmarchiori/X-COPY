@@ -485,31 +485,42 @@ async function postDetail(id, version = viewVersion) {
 }
 async function search(_arg, version = viewVersion) {
   const view = $('#view'); if (!view || version !== viewVersion) return;
-  view.innerHTML = `${head('Buscar')}<div class="search"><label class="sr" style="position:absolute;left:-9999px" for="q">Buscar</label>
-    <input class="input" id="q" type="search" placeholder="Buscar pessoas e posts" autocomplete="off"></div><div id="res"></div>`;
-  let t, requestVersion = 0;
-  const input = $('#q'); input?.focus();
-  if (!input) return;
-  input.oninput = (e) => {
-    clearTimeout(t);
-    const query = e.target.value.trim(), request = ++requestVersion;
-    t = setTimeout(async () => {
-      const results = $('#res');
-      if (!query) { if (version === viewVersion && results?.isConnected) results.innerHTML = ''; return; }
-      try {
-        const r = await api('/api/search?q=' + encodeURIComponent(query));
-        const target = $('#res');
-        if (version !== viewVersion || request !== requestVersion || !target?.isConnected) return;
-        target.innerHTML = (r.accounts.length ? '<h2 style="padding:12px 16px">Pessoas</h2>' + r.accounts.map((p) => `<a class="row" href="#/u/${esc(p.handle)}">${av(p)}<div class="pb"><b>${esc(p.name)}</b> <span class="mu">@${esc(p.handle)}</span><p>${esc(p.bio)}</p></div></a>`).join('') : '')
-          + (r.posts.length ? '<h2 style="padding:12px 16px">Posts</h2>' + r.posts.map(postH).join('') : '')
-          || '<div class="empty">Nada encontrado.</div>';
-      } catch (error) {
-        const target = $('#res'); if (version === viewVersion && request === requestVersion && target?.isConnected) target.innerHTML = `<div class="empty">${esc(error.message)}</div>`;
+  view.innerHTML = head('Buscar') + '<div class="search feature-search">' +
+    '<label class="sr" style="position:absolute;left:-9999px" for="q">Buscar</label>' +
+    '<input class="input" id="q" type="search" placeholder="Buscar pessoas e posts" autocomplete="off">' +
+    '<div class="feature-search-filters">' +
+    '<label><span>Tipo</span><select id="search-type"><option value="all">Tudo</option><option value="people">Pessoas</option><option value="posts">Posts</option></select></label>' +
+    '<label><span>Mídia</span><select id="search-media"><option value="all">Qualquer mídia</option><option value="image">Com imagem</option><option value="text">Somente texto</option></select></label>' +
+    '<label><span>De</span><input id="search-from" type="date"></label>' +
+    '<label><span>Até</span><input id="search-to" type="date"></label></div></div><div id="res"></div>';
+  let timer, requestVersion = 0;
+  const input=$('#q'), controls=[$('#search-type'),$('#search-media'),$('#search-from'),$('#search-to')];
+  input?.focus();
+  if(!input)return;
+  const run=()=>{
+    clearTimeout(timer);
+    const query=input.value.trim(),request=++requestVersion;
+    timer=setTimeout(async()=>{
+      const results=$('#res');
+      if(!query){if(version===viewVersion&&results?.isConnected)results.innerHTML='';return;}
+      const params=new URLSearchParams({q:query,type:controls[0].value,media:controls[1].value});
+      if(controls[2].value)params.set('from',controls[2].value);
+      if(controls[3].value)params.set('to',controls[3].value);
+      try{
+        const r=await api('/api/features/search?'+params.toString());
+        const target=$('#res');
+        if(version!==viewVersion||request!==requestVersion||!target?.isConnected)return;
+        const people=r.accounts.length?'<h2 style="padding:12px 16px">Pessoas</h2>'+r.accounts.map(p=>'<a class="row" href="#/u/'+encodeURIComponent(p.handle)+'">'+av(p)+'<div class="pb"><b>'+esc(p.name)+'</b> <span class="mu">@'+esc(p.handle)+'</span><p>'+esc(p.bio)+'</p></div></a>').join(''):'';
+        const postList=r.posts.length?'<h2 style="padding:12px 16px">Posts</h2>'+r.posts.map(postH).join(''):'';
+        target.innerHTML=people+postList||'<div class="empty">Nada encontrado.</div>';
+      }catch(error){
+        const target=$('#res');if(version===viewVersion&&request===requestVersion&&target?.isConnected)target.innerHTML='<div class="empty">'+esc(error.message)+'</div>';
       }
-    }, 250);
+    },220);
   };
+  input.addEventListener('input',run);
+  controls.forEach(control=>control?.addEventListener('change',run));
 }
-
 async function getProfile(handle) {
   const key = String(handle || '').toLowerCase();
   if (profileRequests.has(key)) return profileRequests.get(key);
