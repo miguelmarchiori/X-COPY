@@ -707,3 +707,10 @@ dialog.follow-list-dialog::backdrop{background:#000B;backdrop-filter:blur(3px)}
 .feature-profile-tabs button.active{color:var(--tx);border-color:var(--profile-accent,#1d9bf0)}
 .feature-profile-posts{min-height:60px}
 @media(max-width:620px){.feature-search-filters{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+
+.feature-request>.feature-person{padding:0}
+.feature-request>div:last-child{display:flex;gap:8px;margin-top:10px}
+.feature-request>div:last-child button{flex:1;border:1px solid var(--line);border-radius:999px;padding:8px;font-size:12px;font-weight:650}
+.feature-request>div:last-child button:first-child{background:var(--tx);color:var(--bg)}
+button.requested{border-color:var(--profile-accent,#1d9bf0)!important;color:var(--profile-accent,#1d9bf0)!important}
