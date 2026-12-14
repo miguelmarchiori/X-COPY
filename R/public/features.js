@@ -41,7 +41,7 @@
   async function featureMenu(){
     let adminButton='';
     try{const status=await api('/admin/status');if(status.is_admin)adminButton='<button data-feature-action="admin">Administração</button>';}catch{}
-    open('Ferramentas do R','<div class="feature-tool-grid feature-modal-tools"><button data-feature-action="poll">Criar enquete</button><button data-feature-action="drafts">Rascunhos</button><button data-feature-action="schedule">Agendar post</button><button data-feature-action="lists">Listas</button><button data-feature-action="moderation">Bloqueios e silenciados</button><button data-feature-action="requests">Solicitações</button><button data-feature-action="settings">Configurações</button><button data-feature-action="export">Exportar meus dados</button><button data-feature-action="muted-conversations">Conversas silenciadas</button>'+adminButton+'</div><p class="feature-note">Recursos sociais e opções da conta.</p>');
+    open('Ferramentas do R','<div class="feature-tool-grid feature-modal-tools"><button data-feature-action="for-you">Para você</button><button data-feature-action="poll">Criar enquete</button><button data-feature-action="drafts">Rascunhos</button><button data-feature-action="schedule">Agendar post</button><button data-feature-action="lists">Listas</button><button data-feature-action="moderation">Bloqueios e silenciados</button><button data-feature-action="requests">Solicitações</button><button data-feature-action="settings">Configurações</button><button data-feature-action="export">Exportar meus dados</button><button data-feature-action="muted-conversations">Conversas silenciadas</button>'+adminButton+'</div><p class="feature-note">Recursos sociais e opções da conta.</p>');
   }
   function toolsPanel(){
     const right=$('#right');if(!right||$('#r-feature-tools'))return;
@@ -347,6 +347,7 @@
       if(action==='menu'){featureMenu();return;}
       if(action==='profile-history'){await profileHistory(e.target.closest('[data-profile-handle]')?.dataset.profileHandle||decodeURIComponent(location.hash.slice(4).split('/')[0]||''));return;}
       if(action==='admin'){await adminDialog();return;}
+      if(action==='for-you'){location.hash='#/for-you';return;}
       if(action==='poll'){await pollDialog();return;}
       if(action==='drafts'){await draftsDialog();return;}
       if(action==='schedule'){await scheduleDialog();return;}
