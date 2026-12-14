@@ -44,10 +44,17 @@
     open('Ferramentas do R','<div class="feature-tool-grid feature-modal-tools"><button data-feature-action="for-you">Para você</button><button data-feature-action="poll">Criar enquete</button><button data-feature-action="drafts">Rascunhos</button><button data-feature-action="schedule">Agendar post</button><button data-feature-action="lists">Listas</button><button data-feature-action="communities">Comunidades</button><button data-feature-action="moderation">Bloqueios e silenciados</button><button data-feature-action="requests">Solicitações</button><button data-feature-action="settings">Configurações</button><button data-feature-action="2fa">Autenticação em duas etapas</button><button data-feature-action="export">Exportar meus dados</button><button data-feature-action="muted-conversations">Conversas silenciadas</button>'+adminButton+'</div><p class="feature-note">Recursos sociais e opções da conta.</p>');
   }
   function toolsPanel(){
-    const right=$('#right');if(!right||$('#r-feature-tools'))return;
-    right.insertAdjacentHTML('beforeend','<section class="box feature-tools" id="r-feature-tools"><h2>Ferramentas do R</h2><div class="feature-tool-grid"><button data-feature-action="poll">Criar enquete</button><button data-feature-action="drafts">Rascunhos</button><button data-feature-action="schedule">Agendar post</button><button data-feature-action="lists">Listas</button><button data-feature-action="moderation">Bloqueios</button><button data-feature-action="settings">Configurações</button><button data-feature-action="export">Exportar dados</button></div><div class="feature-trends-title">Tendências · 7 dias</div><div id="r-feature-trends"><p class="mu">Carregando…</p></div></section>');
+    const right=$('#right');if(!right)return;
+    const existing=$('#r-feature-tools'),footer=$('.right-footer',right);
+    if(existing){
+      if(footer&&existing.nextElementSibling!==footer)right.insertBefore(existing,footer);
+      return;
+    }
+    const html='<section class="box feature-tools" id="r-feature-tools"><h2>Ferramentas do R</h2><div class="feature-tool-grid"><button data-feature-action="poll">Criar enquete</button><button data-feature-action="drafts">Rascunhos</button><button data-feature-action="schedule">Agendar post</button><button data-feature-action="lists">Listas</button><button data-feature-action="moderation">Bloqueios</button><button data-feature-action="settings">Configurações</button><button data-feature-action="export">Exportar dados</button></div><div class="feature-trends-title">Tendências · 7 dias</div><div id="r-feature-trends"><p class="mu">Carregando…</p></div></section>';
+    if(footer)footer.insertAdjacentHTML('beforebegin',html);else right.insertAdjacentHTML('beforeend',html);
     trends();
   }
+  window.addEventListener('r:right-updated',toolsPanel);
   async function pollDialog(){
     open('Criar enquete','<form data-feature-form="poll"><label class="feature-field"><span>Pergunta</span><textarea name="body" maxlength="280" rows="3" placeholder="Faça uma pergunta…" required></textarea></label><div class="feature-option-fields"><label class="feature-field"><span>Opção 1</span><input name="option1" maxlength="40" required></label><label class="feature-field"><span>Opção 2</span><input name="option2" maxlength="40" required></label><label class="feature-field"><span>Opção 3 (opcional)</span><input name="option3" maxlength="40"></label><label class="feature-field"><span>Opção 4 (opcional)</span><input name="option4" maxlength="40"></label></div><label class="feature-field"><span>Duração</span><select name="durationHours"><option value="24">1 dia</option><option value="1">1 hora</option><option value="6">6 horas</option><option value="12">12 horas</option><option value="72">3 dias</option><option value="168">7 dias</option></select></label>'+submit('Publicar enquete')+'</form>');
   }
