@@ -1,1 +1,25 @@
-{"version":2,"builds":[{"src":"api/index.js","use":"@vercel/node"}],"routes":[{"src":"/api/(.*)","dest":"/api/index.js"},{"src":"/(.*)","dest":"/api/index.js"}]}
+{
+  "version": 2,
+  "builds": [
+    {
+      "src": "api/index.js",
+      "use": "@vercel/node"
+    }
+  ],
+  "routes": [
+    {
+      "src": "/api/(.*)",
+      "dest": "/api/index.js"
+    },
+    {
+      "src": "/(.*)",
+      "dest": "/api/index.js"
+    }
+  ],
+  "crons": [
+    {
+      "path": "/api/features/cron/publish",
+      "schedule": "* * * * *"
+    }
+  ]
+}
