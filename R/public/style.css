@@ -666,3 +666,7 @@ dialog.follow-list-dialog::backdrop{background:#000B;backdrop-filter:blur(3px)}
 :root[data-font="mono"] body{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
 @media(max-width:1000px){.feature-tools{display:none}}
 @media(max-width:560px){.feature-option-fields{grid-template-columns:1fr}.feature-dialog-body{padding:14px}.feature-tool-grid button{font-size:12px}}
+
+.feature-nav-button{display:flex;align-items:center;gap:16px;width:100%;min-height:48px;padding:0 14px;border-radius:999px;text-align:left;font-size:18px;transition:background .2s}.feature-nav-button:hover{background:var(--hover)}.feature-nav-button svg{width:24px;height:24px;flex:none;fill:currentColor}.feature-modal-tools{grid-template-columns:1fr 1fr}.feature-modal-tools button{min-height:42px}
+@media(max-width:1280px){.feature-nav-button{justify-content:center;padding:0}.feature-nav-button span{display:none}}
+@media(max-width:640px){.feature-modal-tools{grid-template-columns:1fr 1fr}}
