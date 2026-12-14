@@ -338,16 +338,68 @@ app.patch('/api/posts/:id',auth,async(req,res)=>{const id=Number(req.params.id);
 app.delete('/api/posts/:id',auth,async(req,res)=>{const id=Number(req.params.id);if(!Number.isSafeInteger(id)||id<1)return fail(res,404,'Publicação não encontrada');const result=await q('DELETE FROM posts WHERE id=$1 AND account_id=$2',[id,req.me.id]);if(!result.rowCount){const exists=(await q('SELECT 1 FROM posts WHERE id=$1',[id])).rowCount;return fail(res,exists?403:404,exists?'Você só pode excluir suas próprias publicações':'Publicação não encontrada')}res.json({ok:true,id})});
 app.post('/api/posts/:id/bookmark',auth,async(req,res)=>{const id=Number(req.params.id);if(!Number.isSafeInteger(id)||id<1||!(await q('SELECT 1 FROM posts WHERE id=$1',[id])).rowCount)return fail(res,404,'Post não encontrado');const d=await q('DELETE FROM bookmarks WHERE account_id=$1 AND post_id=$2',[req.me.id,id]);if(!d.rowCount)await q('INSERT INTO bookmarks(account_id,post_id) VALUES($1,$2) ON CONFLICT DO NOTHING',[req.me.id,id]);res.json({bookmarked:!d.rowCount,bookmarks:Number((await q('SELECT COUNT(*) n FROM bookmarks WHERE post_id=$1',[id])).rows[0].n)})});
 app.get('/api/posts/:id',auth,async(req,res)=>{const id=Number(req.params.id);if(!Number.isSafeInteger(id)||id<1)return fail(res,404,'Post não encontrado');const row=(await q('SELECT p.id,p.body,p.location,p.is_sensitive,p.video_url,EXISTS(SELECT 1 FROM polls poll WHERE poll.post_id=p.id) AS has_poll,((p.image_url IS NOT NULL) OR COALESCE(array_length(p.image_urls,1),0)>0) AS has_image,COALESCE(array_length(p.image_urls,1),CASE WHEN p.image_url IS NOT NULL THEN 1 ELSE 0 END) AS image_count,p.created_at,a.handle,a.name,a.color,a.avatar_url,(SELECT COUNT(*) FROM likes l WHERE l.post_id=p.id) likes,EXISTS(SELECT 1 FROM likes l WHERE l.post_id=p.id AND l.account_id=$2) liked,(SELECT COUNT(*) FROM comments c WHERE c.post_id=p.id) comments,(SELECT COUNT(*) FROM reposts r WHERE r.post_id=p.id) reposts,EXISTS(SELECT 1 FROM reposts r WHERE r.post_id=p.id AND r.account_id=$2) reposted,(SELECT COUNT(*) FROM bookmarks b WHERE b.post_id=p.id) bookmarks,EXISTS(SELECT 1 FROM bookmarks b WHERE b.post_id=p.id AND b.account_id=$2) bookmarked,(p.account_id=$2) is_mine FROM posts p JOIN accounts a ON a.id=p.account_id WHERE p.id=$1 AND (p.account_id=$2 OR NOT COALESCE((SELECT s.is_private FROM account_settings s WHERE s.account_id=p.account_id),false) OR EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=$2 AND f.followed_id=p.account_id))',[id,req.me.id])).rows[0];if(!row)return fail(res,404,'Post não encontrado');res.json(row)});
-app.get('/api/posts/:id/comments',auth,async(req,res)=>{const id=Number(req.params.id);if(!(await q('SELECT 1 FROM posts p WHERE p.id=$1 AND (p.account_id=$2 OR NOT COALESCE((SELECT s.is_private FROM account_settings s WHERE s.account_id=p.account_id),false) OR EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=$2 AND f.followed_id=p.account_id))',[id,req.me.id])).rowCount)return fail(res,404,'Post não encontrado');const order=req.query.sort==='recent'?'DESC':'ASC';res.json((await q('SELECT c.id,c.body,c.created_at,a.handle,a.name,a.color,a.avatar_url FROM comments c JOIN accounts a ON a.id=c.account_id WHERE c.post_id=$1 ORDER BY c.id '+order+' LIMIT 100',[id])).rows)});
+app.get('/api/posts/:id/comments',auth,async(req,res)=>{
+  const id=Number(req.params.id);
+  if(!(await q('SELECT 1 FROM posts p WHERE p.id=$1 AND (p.account_id=$2 OR NOT COALESCE((SELECT s.is_private FROM account_settings s WHERE s.account_id=p.account_id),false) OR EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=$2 AND f.followed_id=p.account_id))',[id,req.me.id])).rowCount)return fail(res,404,'Post não encontrado');
+  const order=req.query.sort==='recent'?'DESC':'ASC';
+  const rows=await q(`SELECT c.id,c.parent_comment_id,c.body,c.created_at,a.id AS account_id,a.handle,a.name,a.color,a.avatar_url,
+    (SELECT COUNT(*)::int FROM comment_likes cl WHERE cl.comment_id=c.id) AS likes,
+    EXISTS(SELECT 1 FROM comment_likes cl WHERE cl.comment_id=c.id AND cl.account_id=$2) AS liked,
+    (SELECT COUNT(*)::int FROM comment_reposts cr WHERE cr.comment_id=c.id) AS reposts,
+    EXISTS(SELECT 1 FROM comment_reposts cr WHERE cr.comment_id=c.id AND cr.account_id=$2) AS reposted
+    FROM comments c JOIN accounts a ON a.id=c.account_id
+    WHERE c.post_id=$1
+    ORDER BY CASE WHEN c.parent_comment_id IS NULL THEN 0 ELSE 1 END,c.id ${order}
+    LIMIT 150`,[id,req.me.id]);
+  res.set('Cache-Control','private, no-store');
+  res.json(rows.rows);
+});
 app.post('/api/posts/:id/comments',auth,async(req,res)=>{
-  const id=Number(req.params.id),body=String(req.body.body||'').trim();
+  const id=Number(req.params.id),body=String(req.body.body||'').trim(),parentRaw=String(req.body.parentCommentId||'').trim();
+  if(!Number.isSafeInteger(id)||id<1)return fail(res,404,'Post não encontrado');
   if(!body||body.length>280)return fail(res,400,'O comentário deve ter de 1 a 280 caracteres');
+  if(parentRaw&&!/^\\d+$/.test(parentRaw))return fail(res,400,'Comentário de resposta inválido');
   const p=(await q('SELECT account_id FROM posts p WHERE p.id=$1 AND (p.account_id=$2 OR NOT COALESCE((SELECT s.is_private FROM account_settings s WHERE s.account_id=p.account_id),false) OR EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=$2 AND f.followed_id=p.account_id))',[id,req.me.id])).rows[0];
   if(!p)return fail(res,404,'Post não encontrado');
-  const row=(await q('INSERT INTO comments(account_id,post_id,body) VALUES($1,$2,$3) RETURNING id,body,created_at',[req.me.id,id,body])).rows[0];
-  await notify(p.account_id,req.me.id,'comment',id,row.id);
-  await notifyMentions(body,req.me.id,id,row.id,p.account_id);
-  res.json({...row,handle:req.me.handle,name:req.me.name,color:req.me.color,avatar_url:req.me.avatar_url});
+  let parent=null;
+  if(parentRaw){
+    parent=(await q('SELECT id,account_id FROM comments WHERE id=$1 AND post_id=$2 AND parent_comment_id IS NULL',[parentRaw,id])).rows[0];
+    if(!parent)return fail(res,404,'Comentário não encontrado para responder');
+  }
+  const row=(await q('INSERT INTO comments(account_id,post_id,body,parent_comment_id) VALUES($1,$2,$3,$4) RETURNING id,body,created_at,parent_comment_id',[req.me.id,id,body,parent?.id||null])).rows[0];
+  await notify(parent?.account_id||p.account_id,req.me.id,'comment',id,row.id);
+  await notifyMentions(body,req.me.id,id,row.id,parent?.account_id||p.account_id);
+  res.json({...row,account_id:req.me.id,handle:req.me.handle,name:req.me.name,color:req.me.color,avatar_url:req.me.avatar_url,likes:0,liked:false,reposts:0,reposted:false});
+});
+app.post('/api/comments/:id/like',auth,async(req,res)=>{
+  const id=String(req.params.id||'');
+  if(!/^\\d+$/.test(id))return fail(res,404,'Comentário não encontrado');
+  const comment=(await q(`SELECT c.id,c.account_id,c.post_id FROM comments c JOIN posts p ON p.id=c.post_id
+    WHERE c.id=$1 AND (p.account_id=$2 OR NOT COALESCE((SELECT s.is_private FROM account_settings s WHERE s.account_id=p.account_id),false) OR EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=$2 AND f.followed_id=p.account_id))`,[id,req.me.id])).rows[0];
+  if(!comment)return fail(res,404,'Comentário não encontrado');
+  const removed=await q('DELETE FROM comment_likes WHERE comment_id=$1 AND account_id=$2',[id,req.me.id]);
+  const liked=!removed.rowCount;
+  if(liked){
+    await q('INSERT INTO comment_likes(comment_id,account_id) VALUES($1,$2) ON CONFLICT DO NOTHING',[id,req.me.id]);
+    await notify(comment.account_id,req.me.id,'like',comment.post_id,id);
+  }
+  const count=(await q('SELECT COUNT(*)::int AS count FROM comment_likes WHERE comment_id=$1',[id])).rows[0].count;
+  res.json({liked,likes:count});
+});
+app.post('/api/comments/:id/repost',auth,async(req,res)=>{
+  const id=String(req.params.id||'');
+  if(!/^\\d+$/.test(id))return fail(res,404,'Comentário não encontrado');
+  const comment=(await q(`SELECT c.id,c.account_id,c.post_id FROM comments c JOIN posts p ON p.id=c.post_id
+    WHERE c.id=$1 AND (p.account_id=$2 OR NOT COALESCE((SELECT s.is_private FROM account_settings s WHERE s.account_id=p.account_id),false) OR EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=$2 AND f.followed_id=p.account_id))`,[id,req.me.id])).rows[0];
+  if(!comment)return fail(res,404,'Comentário não encontrado');
+  const removed=await q('DELETE FROM comment_reposts WHERE comment_id=$1 AND account_id=$2',[id,req.me.id]);
+  const reposted=!removed.rowCount;
+  if(reposted){
+    await q('INSERT INTO comment_reposts(comment_id,account_id) VALUES($1,$2) ON CONFLICT DO NOTHING',[id,req.me.id]);
+    await notify(comment.account_id,req.me.id,'repost',comment.post_id,id);
+  }
+  const count=(await q('SELECT COUNT(*)::int AS count FROM comment_reposts WHERE comment_id=$1',[id])).rows[0].count;
+  res.json({reposted,reposts:count});
 });
 app.get('/api/mentions',auth,async(req,res)=>{
   const term=String(req.query.q||'').toLowerCase().replace(/^@/,'').slice(0,15).replace(/[^a-z0-9_]/g,'');
