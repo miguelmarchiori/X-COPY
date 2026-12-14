@@ -1330,7 +1330,18 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { const m = $('#menu'); if (m) m.hidden = true; }
   if (e.key === 'Enter' && e.target.matches('.post[data-post-id]')) openPost(e.target.dataset.postId);
 });
-document.addEventListener('visibilitychange', () => { if (!document.hidden && me) refreshNotificationBadge(); });
+document.addEventListener('visibilitychange', () => {
+  if(document.hidden){
+    if(messageRefresh){clearInterval(timer);timer=null;}
+    return;
+  }
+  if(me)refreshNotificationBadge();
+  if(messageRefresh){
+    clearInterval(timer);
+    messageRefresh().catch(()=>{});
+    timer=setInterval(()=>{if(messageRefresh)messageRefresh().catch(()=>{});},8000);
+  }
+});
 window.addEventListener('hashchange', route);
 (async () => { try { me = await api('/api/me'); shell(); route(); } catch { authScreen(); } })();
 
