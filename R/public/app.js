@@ -496,17 +496,7 @@ async function postDetail(id, version = viewVersion) {
       </div>
     </form>
     <section class="detail-comments" id="post-replies" aria-label="Comentários">
-      ${comments.length ? comments.map(comment => `
-        <article class="comment-thread">
-          ${av(comment)}
-          <div class="pb">
-            <div class="ph">
-              <a class="nm" href="#/u/${esc(comment.handle)}">${esc(comment.name)}</a>
-              <span class="mu">@${esc(comment.handle)} · ${ago(comment.created_at)}</span>
-            </div>
-            <p class="tx">${mentionText(comment.body)}</p>
-          </div>
-        </article>`).join('') : '<div class="empty">Ainda não há comentários. Comece a conversa.</div>'}
+      ${comments.length ? commentsMarkup(comments) : '<div class="empty">Ainda não há comentários. Comece a conversa.</div>'}
     </section>`;
   if (version === viewVersion) scrollTo(0, 0);
 }
