@@ -212,7 +212,7 @@
       else{hidden.value='';preview.hidden=true;preview.textContent='';}
     }
     const top=$('.top');
-    if(top&&!top.querySelector('[data-feature-conversation-mute]')){
+    if(!chat.dataset.groupId&&top&&!top.querySelector('[data-feature-conversation-mute]')){
       const header=top.querySelector('h1');
       if(header)header.insertAdjacentHTML('beforeend','<button type="button" class="feature-chat-mute" data-feature-conversation-mute>Silenciar conversa</button>');
     }
@@ -412,6 +412,24 @@
     }catch(err){error(form,err.message);}finally{if(btn?.isConnected)btn.disabled=false;}
   });
 
+  document.addEventListener('keydown',event=>{
+    if(event.defaultPrevented||event.ctrlKey||event.metaKey||event.altKey)return;
+    const active=document.activeElement;
+    if(active&&(['INPUT','TEXTAREA','SELECT'].includes(active.tagName)||active.isContentEditable))return;
+    if(dlg?.open&&event.key==='Escape'){close();return;}
+    if(event.key==='/'){
+      event.preventDefault();
+      if(location.hash!=='#/search')location.hash='#/search';
+      setTimeout(()=>$('#q')?.focus(),60);
+    }else if(event.key.toLowerCase()==='n'){
+      event.preventDefault();
+      if(location.hash!=='#/home')location.hash='#/home';
+      setTimeout(()=>$('#pt')?.focus(),60);
+    }else if(event.key==='?'){
+      event.preventDefault();
+      open('Atalhos de teclado','<div class="feature-items"><p><kbd>/</kbd> Buscar</p><p><kbd>N</kbd> Nova publicação</p><p><kbd>Esc</kbd> Fechar janela</p></div>');
+    }
+  });
   document.addEventListener('DOMContentLoaded',async()=>{
     await loadMe();observe();
     if(me){try{applySettings(await api('/settings'));}catch{}}
