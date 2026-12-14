@@ -91,7 +91,7 @@ module.exports = (app, auth, q, fail) => {
       const h=handle(req.params.handle);if(!validHandle(h)||h===req.me.handle)return fail(res,400,'Usuário inválido');
       const a=(await q('SELECT id FROM accounts WHERE handle=$1',[h])).rows[0];if(!a)return fail(res,404,'Usuário não encontrado');
       const d=await q('DELETE FROM account_relations WHERE account_id=$1 AND target_id=$2 AND kind=$3',[req.me.id,a.id,kind]);
-      if(!d.rowCount)await q('INSERT INTO account_relations(account_id,target_id,kind) VALUES($1,$2,$3) ON CONFLICT DO NOTHING',[req.me.id,a.id,kind]);
+      if(!d.rowCount){await q('INSERT INTO account_relations(account_id,target_id,kind) VALUES($1,$2,$3) ON CONFLICT DO NOTHING',[req.me.id,a.id,kind]);if(kind==='block')await q('DELETE FROM follows WHERE (follower_id=$1 AND followed_id=$2) OR (follower_id=$2 AND followed_id=$1)',[req.me.id,a.id]);}
       res.json({active:!d.rowCount});
     });
     app.delete('/api/features/'+kind+'/:handle',auth,async(req,res)=>{
