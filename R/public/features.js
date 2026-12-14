@@ -3,6 +3,7 @@
   const $=(s,r=document)=>r.querySelector(s);
   const $$=(s,r=document)=>Array.from(r.querySelectorAll(s));
   const esc=(v)=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const profileCacheDelete=()=>{try{window.dispatchEvent(new Event('hashchange'));}catch{}};
   const api=async(path,method='GET',body)=>{
     const r=await fetch('/api/features'+path,{method,headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
     const data=await r.json().catch(()=>({}));
@@ -73,7 +74,7 @@
   }
   async function settingsDialog(){
     const s=await api('/settings');
-    open('Configurações','<form data-feature-form="settings"><label class="feature-check"><input type="checkbox" name="is_private" '+(s.is_private?'checked':'')+'> Conta privada</label><label class="feature-check"><input type="checkbox" name="show_sensitive" '+(s.show_sensitive?'checked':'')+'> Exibir conteúdo sensível</label><label class="feature-field"><span>Tema</span><select name="theme"><option value="dark" '+(s.theme==='dark'?'selected':'')+'>Escuro</option><option value="light" '+(s.theme==='light'?'selected':'')+'>Claro</option><option value="system" '+(s.theme==='system'?'selected':'')+'>Sistema</option></select></label><label class="feature-field"><span>Fonte</span><select name="font"><option value="default" '+(s.font==='default'?'selected':'')+'>Padrão</option><option value="serif" '+(s.font==='serif'?'selected':'')+'>Serifada</option><option value="mono" '+(s.font==='mono'?'selected':'')+'>Monoespaçada</option></select></label>'+submit('Salvar configurações')+'</form><p class="feature-note">A preferência visual é aplicada neste navegador. A conta privada é registrada, mas ainda não altera o fluxo de aprovação de seguidores.</p>');
+    open('Configurações','<form data-feature-form="settings"><label class="feature-check"><input type="checkbox" name="is_private" '+(s.is_private?'checked':'')+'> Conta privada</label><label class="feature-check"><input type="checkbox" name="show_sensitive" '+(s.show_sensitive?'checked':'')+'> Exibir conteúdo sensível</label><label class="feature-field"><span>Tema</span><select name="theme"><option value="dark" '+(s.theme==='dark'?'selected':'')+'>Escuro</option><option value="light" '+(s.theme==='light'?'selected':'')+'>Claro</option><option value="system" '+(s.theme==='system'?'selected':'')+'>Sistema</option></select></label><label class="feature-field"><span>Fonte</span><select name="font"><option value="default" '+(s.font==='default'?'selected':'')+'>Padrão</option><option value="serif" '+(s.font==='serif'?'selected':'')+'>Serifada</option><option value="mono" '+(s.font==='mono'?'selected':'')+'>Monoespaçada</option></select></label>'+submit('Salvar configurações')+'</form><p class="feature-note">Tema e fonte são aplicados neste navegador. Em conta privada, novos seguidores precisam de aprovação.</p>');
   }
 
   async function profileHistory(handle){
@@ -289,7 +290,7 @@
       }else if(form.dataset.featureForm==='relation'){
         await api('/'+data.kind+'/'+encodeURIComponent(data.handle),'POST');await moderationDialog();
       }else if(form.dataset.featureForm==='settings'){
-        const result=await api('/settings','PATCH',{is_private:form.elements.is_private.checked,show_sensitive:form.elements.show_sensitive.checked,theme:data.theme,font:data.font});applySettings(result);close();
+        const result=await api('/settings','PATCH',{is_private:form.elements.is_private.checked,show_sensitive:form.elements.show_sensitive.checked,theme:data.theme,font:data.font});applySettings(result);close();profileCacheDelete();
 
       }else if(form.dataset.featureForm==='admin-verify'){
         await api('/admin/accounts/'+encodeURIComponent(data.handle)+'/verification','POST',{verified:form.elements.verified.checked});await adminDialog();
