@@ -10,8 +10,46 @@ const app=express();app.disable('x-powered-by');const COLORS=['#E11D48','#7C3AED
 const q=(s,p=[])=>pool.query(s,p), fail=(r,c,e)=>r.status(c).json({error:e});
 const hash=p=>{const s=crypto.randomBytes(16).toString('hex');return s+':'+crypto.scryptSync(p,s,64).toString('hex')};
 const check=(p,v)=>{try{const [s,h]=v.split(':');const a=Buffer.from(h,'hex'),b=crypto.scryptSync(p,s,64);return a.length===b.length&&crypto.timingSafeEqual(a,b)}catch{return false}};
+
+const TOTP_ALPHABET='ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+function base32Encode(buffer){
+  let bits=0,value=0,out='';
+  for(const byte of buffer){value=(value<<8)|byte;bits+=8;while(bits>=5){out+=TOTP_ALPHABET[(value>>>(bits-5))&31];bits-=5;}}
+  if(bits)out+=TOTP_ALPHABET[(value<<(5-bits))&31];
+  return out;
+}
+function base32Decode(input){
+  let bits=0,value=0,out=[];
+  for(const char of String(input||'').toUpperCase().replace(/=+$/,'')){
+    const index=TOTP_ALPHABET.indexOf(char);if(index<0)throw Error('Segredo TOTP inválido');
+    value=(value<<5)|index;bits+=5;
+    if(bits>=8){out.push((value>>>(bits-8))&255);bits-=8;}
+  }
+  return Buffer.from(out);
+}
+function totpAt(secret,time){
+  const key=base32Decode(secret),counter=Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(time/30000)));
+  const digest=crypto.createHmac('sha1',key).update(counter).digest(),offset=digest[digest.length-1]&15;
+  const binary=((digest[offset]&127)<<24)|(digest[offset+1]<<16)|(digest[offset+2]<<8)|digest[offset+3];
+  return String(binary%1000000).padStart(6,'0');
+}
+function verifyTotp(secret,code){
+  const value=String(code||'').replace(/\s/g,'');
+  if(!/^\d{6}$/.test(value))return false;
+  const input=Buffer.from(value);
+  for(const window of [-1,0,1]){
+    const expected=Buffer.from(totpAt(secret,Date.now()+window*30000));
+    if(crypto.timingSafeEqual(input,expected))return true;
+  }
+  return false;
+}
+
 const init=(async()=>{const client=await pool.connect();try{await client.query('BEGIN');await client.query('SELECT pg_advisory_xact_lock(78451239)');const ddl=[
 'CREATE TABLE IF NOT EXISTS users(id BIGSERIAL PRIMARY KEY,email TEXT UNIQUE NOT NULL,pass TEXT NOT NULL,created_at TIMESTAMPTZ DEFAULT NOW())',
+'ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_secret TEXT',
+'ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_pending_secret TEXT',
+'ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_enabled BOOLEAN NOT NULL DEFAULT false',
 'CREATE TABLE IF NOT EXISTS accounts(id BIGSERIAL PRIMARY KEY,user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,handle TEXT UNIQUE NOT NULL,name TEXT NOT NULL,bio TEXT DEFAULT \'\',color TEXT NOT NULL,avatar_url TEXT,banner_url TEXT,created_at TIMESTAMPTZ DEFAULT NOW())',
 'ALTER TABLE accounts ADD COLUMN IF NOT EXISTS avatar_url TEXT',
 'ALTER TABLE accounts ADD COLUMN IF NOT EXISTS banner_url TEXT',
@@ -70,7 +108,44 @@ async function profilePostsByHandle(handle,viewerId){
 async function info(req){const [u,a]=await Promise.all([q('SELECT email FROM users WHERE id=$1',[req.s.user_id]),accounts(req.s.user_id)]);if(!u.rows[0])throw Error('Conta de acesso não encontrada');return {email:u.rows[0].email,accounts:a,active:req.me.id}}
 async function session(res,uid,aid){const t=crypto.randomBytes(32).toString('hex');await q('INSERT INTO sessions(token,user_id,account_id) VALUES($1,$2,$3)',[t,uid,aid]);res.setHeader('Set-Cookie','sid='+t+'; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000'+(process.env.NODE_ENV==='production'?'; Secure':''))}
 app.post('/api/auth/register',async(req,res)=>{const c=await pool.connect();try{const email=String(req.body.email||'').trim().toLowerCase(),pw=String(req.body.password||'');if(!/^\S+@\S+\.\S+$/.test(email))throw Error('E-mail inválido');if(pw.length<8||pw.length>128)throw Error('A senha precisa ter entre 8 e 128 caracteres');await c.query('BEGIN');if((await c.query('SELECT 1 FROM users WHERE email=$1',[email])).rowCount)throw Error('E-mail já cadastrado');const uid=(await c.query('INSERT INTO users(email,pass) VALUES($1,$2) RETURNING id',[email,hash(pw)])).rows[0].id;const aid=await makeAccount(uid,req.body.handle,req.body.name,c);const t=crypto.randomBytes(32).toString('hex');await c.query('INSERT INTO sessions(token,user_id,account_id) VALUES($1,$2,$3)',[t,uid,aid]);await c.query('COMMIT');res.setHeader('Set-Cookie','sid='+t+'; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000'+(process.env.NODE_ENV==='production'?'; Secure':''));res.json({ok:true})}catch(e){await c.query('ROLLBACK').catch(()=>{});fail(res,400,e.message)}finally{c.release()}});
-app.post('/api/auth/login',async(req,res)=>{try{const u=(await q('SELECT * FROM users WHERE email=$1',[String(req.body.email||'').trim().toLowerCase()])).rows[0];if(!u||!check(String(req.body.password||''),u.pass))return fail(res,401,'E-mail ou senha incorretos');const a=await accounts(u.id);if(!a.length)return fail(res,401,'Login sem perfil');await session(res,u.id,a[0].id);res.json({ok:true})}catch(e){console.error('Falha no login:',e);fail(res,500,'Não foi possível entrar. Tente novamente.')}});
+app.post('/api/auth/login',async(req,res)=>{
+  try{
+    const u=(await q('SELECT * FROM users WHERE email=$1',[String(req.body.email||'').trim().toLowerCase()])).rows[0];
+    if(!u||!check(String(req.body.password||''),u.pass))return fail(res,401,'E-mail ou senha incorretos');
+    if(u.totp_enabled&&!verifyTotp(u.totp_secret,req.body.totp_code))return res.status(401).json({error:req.body.totp_code?'Código de autenticação inválido':'É necessário o código de autenticação',requires_2fa:true});
+    const a=await accounts(u.id);if(!a.length)return fail(res,401,'Login sem perfil');
+    await session(res,u.id,a[0].id);res.json({ok:true});
+  }catch(e){console.error('Falha no login:',e);fail(res,500,'Não foi possível entrar. Tente novamente.')}
+});
+app.get('/api/auth/2fa/status',auth,async(req,res)=>{
+  const user=(await q('SELECT totp_enabled FROM users WHERE id=$1',[req.s.user_id])).rows[0];
+  res.set('Cache-Control','private, no-store');res.json({enabled:!!user?.totp_enabled});
+});
+app.post('/api/auth/2fa/setup',auth,async(req,res)=>{
+  const user=(await q('SELECT email,totp_enabled FROM users WHERE id=$1',[req.s.user_id])).rows[0];
+  if(!user)return fail(res,404,'Conta não encontrada');
+  if(user.totp_enabled)return fail(res,409,'A autenticação em duas etapas já está ativada');
+  const secret=base32Encode(crypto.randomBytes(20));
+  await q('UPDATE users SET totp_pending_secret=$1 WHERE id=$2',[secret,req.s.user_id]);
+  const label=encodeURIComponent('R:'+user.email);
+  const uri='otpauth://totp/'+label+'?secret='+secret+'&issuer=R&algorithm=SHA1&digits=6&period=30';
+  res.set('Cache-Control','no-store');res.json({secret,otpauth_url:uri});
+});
+app.post('/api/auth/2fa/enable',auth,async(req,res)=>{
+  const user=(await q('SELECT totp_pending_secret,totp_enabled FROM users WHERE id=$1',[req.s.user_id])).rows[0];
+  if(!user?.totp_pending_secret||user.totp_enabled)return fail(res,400,'Inicie a configuração novamente');
+  if(!verifyTotp(user.totp_pending_secret,req.body.code))return fail(res,400,'Código inválido. Confira o aplicativo autenticador.');
+  await q('UPDATE users SET totp_secret=totp_pending_secret,totp_pending_secret=NULL,totp_enabled=true WHERE id=$1',[req.s.user_id]);
+  res.json({ok:true,enabled:true});
+});
+app.post('/api/auth/2fa/disable',auth,async(req,res)=>{
+  const user=(await q('SELECT pass,totp_secret,totp_enabled FROM users WHERE id=$1',[req.s.user_id])).rows[0];
+  if(!user?.totp_enabled)return fail(res,400,'A autenticação em duas etapas não está ativada');
+  if(!check(String(req.body.password||''),user.pass))return fail(res,401,'Senha incorreta');
+  if(!verifyTotp(user.totp_secret,req.body.code))return fail(res,401,'Código de autenticação inválido');
+  await q('UPDATE users SET totp_secret=NULL,totp_pending_secret=NULL,totp_enabled=false WHERE id=$1',[req.s.user_id]);
+  res.json({ok:true,enabled:false});
+});
 app.patch('/api/auth/password',auth,async(req,res)=>{const current=String(req.body.currentPassword||''),next=String(req.body.newPassword||''),confirm=String(req.body.confirmPassword||'');if(next.length<8||next.length>128)return fail(res,400,'A nova senha precisa ter entre 8 e 128 caracteres');if(next!==confirm)return fail(res,400,'A confirmação da nova senha não confere');const user=(await q('SELECT pass FROM users WHERE id=$1',[req.s.user_id])).rows[0];if(!user||!check(current,user.pass))return fail(res,401,'A senha atual está incorreta');if(current===next)return fail(res,400,'Escolha uma senha diferente da atual');await q('UPDATE users SET pass=$1 WHERE id=$2',[hash(next),req.s.user_id]);await q('DELETE FROM sessions WHERE user_id=$1 AND token<>$2',[req.s.user_id,req.s.token]);res.json({ok:true})});
 app.post('/api/auth/logout',auth,async(req,res)=>{await q('DELETE FROM sessions WHERE token=$1',[req.s.token]);res.setHeader('Set-Cookie','sid=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0'+(process.env.NODE_ENV==='production'?'; Secure':''));res.json({ok:true})});
 app.get('/api/health',async(req,res)=>{await q('SELECT 1');res.json({ok:true,database:'connected'})});
