@@ -156,6 +156,29 @@
     const nav=$('.nav');
     if(nav&&!nav.querySelector('[data-feature-action="menu"]'))nav.insertAdjacentHTML('beforeend','<button type="button" class="feature-nav-button" data-feature-action="menu"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="5" r="2"/><circle cx="12" cy="5" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="12" cy="19" r="2"/><circle cx="19" cy="19" r="2"/></svg><span>Ferramentas</span></button>');
     const profileInfo=$('.pinfo');
+    if(profileInfo&&!$('#profile-feature-tabs')){
+      const first=profileInfo.nextElementSibling;
+      if(first){
+        const wrapper=document.createElement('div');
+        wrapper.id='profile-feature-posts';
+        wrapper.className='feature-profile-posts';
+        let node=first;
+        while(node){const next=node.nextElementSibling;wrapper.appendChild(node);node=next;}
+        wrapper.dataset.postsHtml=wrapper.innerHTML;
+        const handle=decodeURIComponent(location.hash.slice(4).split('/')[0]||'');
+        const tabs=document.createElement('nav');
+        tabs.id='profile-feature-tabs';
+        tabs.className='feature-profile-tabs';
+        tabs.setAttribute('aria-label','Publicações do perfil');
+        tabs.innerHTML='<button type="button" class="active" data-feature-profile-tab="posts" data-profile-handle="'+esc(handle)+'">Posts</button><button type="button" data-feature-profile-tab="likes" data-profile-handle="'+esc(handle)+'">Curtidas</button>';
+        profileInfo.after(tabs,wrapper);
+      }
+    }
+    if(profileInfo&&!profileInfo.querySelector('[data-feature-action="profile-history"]')){
+      const actions=$('.profile-actions',profileInfo),handle=decodeURIComponent(location.hash.slice(4).split('/')[0]||'');
+      if(actions&&handle)actions.insertAdjacentHTML('beforeend','<button type="button" class="btn ghost feature-history-button" data-feature-action="profile-history" data-profile-handle="'+esc(handle)+'">Histórico</button>');
+    }
+    toolsPanel();
     if(profileInfo&&!profileInfo.querySelector('[data-feature-action="profile-history"]')){
       const actions=$('.profile-actions',profileInfo),handle=decodeURIComponent(location.hash.slice(4).split('/')[0]||'');
       if(actions&&handle)actions.insertAdjacentHTML('beforeend','<button type="button" class="btn ghost feature-history-button" data-feature-action="profile-history" data-profile-handle="'+esc(handle)+'">Histórico</button>');
@@ -180,7 +203,7 @@
 
   document.addEventListener('click',async e=>{
     const action=e.target.closest('[data-feature-action]')?.dataset.featureAction;
-    const target=e.target.closest('[data-feature-vote],[data-feature-pin],[data-feature-report-post],[data-feature-use-draft],[data-feature-delete-draft],[data-feature-cancel-schedule],[data-feature-open-list],[data-feature-delete-list],[data-feature-remove-member],[data-feature-unblock],[data-feature-unmute],[data-feature-close],[data-feature-likes],[data-feature-reposts],a[href^="#/hashtag/"]');
+    const target=e.target.closest('[data-feature-vote],[data-feature-pin],[data-feature-report-post],[data-feature-use-draft],[data-feature-delete-draft],[data-feature-cancel-schedule],[data-feature-open-list],[data-feature-delete-list],[data-feature-remove-member],[data-feature-unblock],[data-feature-unmute],[data-feature-close],[data-feature-likes],[data-feature-reposts],[data-feature-profile-tab],a[href^="#/hashtag/"]');
     if(!action&&!target)return;
     try{
       if(action==='menu'){featureMenu();return;}
@@ -211,6 +234,17 @@
       }
       if(target.hasAttribute('data-feature-report-post')){await report('post',target.dataset.featureReportPost);return;}
       if(target.hasAttribute('data-feature-likes')){await interactionDialog(target.dataset.featureLikes,'likes');return;}
+      if(target.hasAttribute('data-feature-profile-tab')){
+        const wrapper=$('#profile-feature-posts'),tabs=$('#profile-feature-tabs button'),tab=target.dataset.featureProfileTab;
+        tabs.forEach(button=>button.classList.toggle('active',button===target));
+        if(!wrapper)return;
+        if(tab==='posts'){wrapper.innerHTML=wrapper.dataset.postsHtml||'';$('.post[data-post-id]',wrapper).forEach(decoratePost);return;}
+        const handle=target.dataset.profileHandle||decodeURIComponent(location.hash.slice(4).split('/')[0]||'');
+        const result=await api('/likes/'+encodeURIComponent(handle));
+        wrapper.innerHTML=result.items.length?result.items.map(postH).join(''):'<div class="empty">Esta conta ainda não curtiu publicações.</div>';
+        $('.post[data-post-id]',wrapper).forEach(decoratePost);
+        return;
+      }
       if(target.hasAttribute('data-feature-reposts')){await interactionDialog(target.dataset.featureReposts,'reposts');return;}
 
       if(target.hasAttribute('data-feature-use-draft')){
