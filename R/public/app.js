@@ -838,8 +838,8 @@ async function groupChat(id,version=viewVersion){
       const update=await api('/api/groups/'+encodeURIComponent(id)+'?since='+encodeURIComponent(cursor)+'&limit=50');
       if(version!==viewVersion||!$('#group-msgs')?.isConnected)return;
       const current=$('#group-msgs'),nearBottom=current.scrollHeight-current.scrollTop-current.clientHeight<90;
-      current.querySelector('.empty')?.remove();
       if(update.messages.length){
+        current.querySelector('.empty')?.remove();
         current.insertAdjacentHTML('beforeend',update.messages.map(renderMessage).join(''));
         if(nearBottom)current.scrollTop=current.scrollHeight;
         const bubbles=$$('.bub[data-message-id]',current);while(bubbles.length>150)bubbles.shift().remove();
