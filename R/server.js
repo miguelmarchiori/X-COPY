@@ -504,6 +504,7 @@ app.get('/api/groups/:id',auth,async(req,res)=>{
   const group=(await q('SELECT g.id,g.name,g.created_at,gm.role FROM group_conversations g JOIN group_members gm ON gm.group_id=g.id WHERE g.id=$1 AND gm.account_id=$2',[id,req.me.id])).rows[0];
   if(!group)return fail(res,404,'Grupo não encontrado');
   await q("UPDATE group_members SET last_read_at=NOW() WHERE group_id=$1 AND account_id=$2 AND (last_read_at IS NULL OR last_read_at<NOW()-INTERVAL '15 seconds')",[id,req.me.id]);
+  await q("UPDATE accounts SET last_seen_at=NOW() WHERE id=$1 AND (last_seen_at IS NULL OR last_seen_at<NOW()-INTERVAL '30 seconds')",[req.me.id]);
 
   const rawLimit=Number(req.query.limit)||50,limit=Math.min(100,Math.max(1,rawLimit));
   const since=String(req.query.since||''),before=String(req.query.before||'');
