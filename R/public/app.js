@@ -713,7 +713,7 @@ async function chat(handle, version = viewVersion) {
 
   const initial=await api('/api/dm/'+encodeURIComponent(handle)+'?limit=50');
   if(version!==viewVersion||!view.isConnected)return;
-  let cursor=String(initial.latest_id||0),changeAt=String(initial.change_at||'1970-01-01T00:00:00.000000Z'),changeId=String(initial.change_id||'0');
+  let cursor=String(initial.latest_id||0),changeAt=String(initial.change_at||'0'),changeId=String(initial.change_id||'0');
   let oldest=String(initial.oldest_id||0);
   let hasMore=!!initial.has_more;
   let polling=false,loadingOlder=false;
@@ -769,7 +769,15 @@ async function chat(handle, version = viewVersion) {
         cursor=String(update.latest_id||cursor);
         if(nearBottom)current.scrollTop=current.scrollHeight;
         const bubbles=$('.bub[data-message-id]',current);
-        while(bubbles.length>150)bubbles.shift().remove();
+        while(bubbles.length>150){
+          const removed=bubbles.shift();
+          const removedId=Number(removed.dataset.messageId);
+          removed.remove();
+          if(removedId===Number(oldest)){
+            const firstRemaining=$('.bub[data-message-id]',current);
+            if(firstRemaining)oldest=String(firstRemaining.dataset.messageId);
+          }
+        }
       }else if(update.latest_id&&Number(update.latest_id)>Number(cursor)){
         cursor=String(update.latest_id);
       }
@@ -815,7 +823,7 @@ async function groupChat(id,version=viewVersion){
   };
   const initial=await api('/api/groups/'+encodeURIComponent(id)+'?limit=50');
   if(version!==viewVersion||!view.isConnected)return;
-  let cursor=String(initial.latest_id||0),changeAt=String(initial.change_at||'1970-01-01T00:00:00.000000Z'),changeId=String(initial.change_id||'0'),oldest=String(initial.oldest_id||0),hasMore=!!initial.has_more;
+  let cursor=String(initial.latest_id||0),changeAt=String(initial.change_at||'0'),changeId=String(initial.change_id||'0'),oldest=String(initial.oldest_id||0),hasMore=!!initial.has_more;
   let polling=false,loadingOlder=false;
   const title=initial.group.name+' <span class="mu group-members-label">'+initial.members.length+' participantes</span>';
   const historyButton=hasMore?'<button type="button" class="dm-load-older" id="group-load-older">Carregar mensagens anteriores</button>':'';
