@@ -670,3 +670,15 @@ dialog.follow-list-dialog::backdrop{background:#000B;backdrop-filter:blur(3px)}
 .feature-nav-button{display:flex;align-items:center;gap:16px;width:100%;min-height:48px;padding:0 14px;border-radius:999px;text-align:left;font-size:18px;transition:background .2s}.feature-nav-button:hover{background:var(--hover)}.feature-nav-button svg{width:24px;height:24px;flex:none;fill:currentColor}.feature-modal-tools{grid-template-columns:1fr 1fr}.feature-modal-tools button{min-height:42px}
 @media(max-width:1280px){.feature-nav-button{justify-content:center;padding:0}.feature-nav-button span{display:none}}
 @media(max-width:640px){.feature-modal-tools{grid-template-columns:1fr 1fr}}
+
+
+.feature-interaction-count{font-size:11px!important;color:var(--mu)!important;padding:4px 6px!important;white-space:nowrap}
+.feature-interaction-count:hover{color:var(--tx)!important;background:var(--hover)!important}
+.feature-people{display:grid;gap:4px}
+.feature-person{display:flex;align-items:center;gap:11px;padding:9px;border-radius:10px}
+.feature-person:hover{background:var(--hover)}
+.feature-person-avatar{width:40px;height:40px;flex:none;display:grid;place-items:center;overflow:hidden;border-radius:50%;font-weight:750}
+.feature-person-avatar img{width:100%;height:100%;object-fit:cover}
+.feature-person>span:last-child{display:flex;flex-direction:column;min-width:0}
+.feature-person b{font-size:14px}
+.feature-person small{font-size:12px;color:var(--mu)}
