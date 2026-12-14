@@ -198,7 +198,8 @@
       if(!bubble.querySelector('[data-feature-message-actions]')){
         const mine=bubble.classList.contains('me'),deleted=!!bubble.querySelector('i');
         const actions=document.createElement('div');actions.className='dm-message-actions';actions.dataset.featureMessageActions='1';
-        actions.innerHTML='<button type="button" data-feature-message-reply="'+id+'" title="Responder">↩</button>'+
+        const groupId=chat.dataset.groupId;
+        actions.innerHTML=(groupId?'':'<button type="button" data-feature-message-reply="'+id+'" title="Responder">↩</button>')+
           '<button type="button" data-feature-message-reaction="'+id+'" data-emoji="❤️" title="Curtir mensagem">❤️</button>'+
           '<button type="button" data-feature-message-reaction="'+id+'" data-emoji="😂" title="Rir">😂</button>'+
           (mine&&!deleted?'<button type="button" data-feature-message-delete="'+id+'" title="Apagar mensagem">Excluir</button>':'');
@@ -320,14 +321,17 @@
       }
       if(target.hasAttribute('data-feature-clear-reply')){dmReply=null;decorateChatMessages();return;}
       if(target.hasAttribute('data-feature-message-reaction')){
-        const id=target.dataset.featureMessageReaction,handle=$('.send')?.dataset.h;if(!handle)return;
-        await coreApi('/dm/'+encodeURIComponent(handle)+'/'+id+'/reaction','POST',{emoji:target.dataset.emoji});
-        const box=$('#msgs');if(box)box.dataset.check='';return;
+        const id=target.dataset.featureMessageReaction,handle=$('.send')?.dataset.h,groupId=$('.chat')?.dataset.groupId;if(!handle&&!groupId)return;
+        if(groupId)await coreApi('/groups/'+encodeURIComponent(groupId)+'/messages/'+id+'/reaction','POST',{emoji:target.dataset.emoji});
+        else await coreApi('/dm/'+encodeURIComponent(handle)+'/'+id+'/reaction','POST',{emoji:target.dataset.emoji});
+        const box=$('.msgs');if(box)box.dataset.check='';return;
       }
       if(target.hasAttribute('data-feature-message-delete')){
-        const id=target.dataset.featureMessageDelete,handle=$('.send')?.dataset.h;if(!handle)return;
+        const id=target.dataset.featureMessageDelete,handle=$('.send')?.dataset.h,groupId=$('.chat')?.dataset.groupId;if(!handle&&!groupId)return;
         if(!confirm('Apagar esta mensagem?'))return;
-        await coreApi('/dm/'+encodeURIComponent(handle)+'/'+id,'DELETE');const box=$('#msgs');if(box)box.dataset.check='';return;
+        if(groupId)await coreApi('/groups/'+encodeURIComponent(groupId)+'/messages/'+id,'DELETE');
+        else await coreApi('/dm/'+encodeURIComponent(handle)+'/'+id,'DELETE');
+        const box=$('.msgs');if(box)box.dataset.check='';return;
       }
       if(target.hasAttribute('data-feature-unmute-conversation')){await api('/conversations/'+encodeURIComponent(target.dataset.featureUnmuteConversation)+'/mute','DELETE');await mutedConversationsDialog();return;}
       if(target.hasAttribute('data-feature-conversation-mute')){
