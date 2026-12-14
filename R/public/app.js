@@ -713,7 +713,7 @@ async function chat(handle, version = viewVersion) {
 
   const initial=await api('/api/dm/'+encodeURIComponent(handle)+'?limit=50');
   if(version!==viewVersion||!view.isConnected)return;
-  let cursor=String(initial.latest_id||0);
+  let cursor=String(initial.latest_id||0),changeAt=String(initial.change_at||'1970-01-01T00:00:00.000000Z'),changeId=String(initial.change_id||'0');
   let oldest=String(initial.oldest_id||0);
   let hasMore=!!initial.has_more;
   let polling=false,loadingOlder=false;
@@ -758,7 +758,7 @@ async function chat(handle, version = viewVersion) {
     if(polling||document.hidden||version!==viewVersion||!$('#msgs')?.isConnected)return;
     polling=true;
     try{
-      const update=await api('/api/dm/'+encodeURIComponent(handle)+'?since='+encodeURIComponent(cursor)+'&limit=50');
+      const update=await api('/api/dm/'+encodeURIComponent(handle)+'?since='+encodeURIComponent(cursor)+'&changesSince='+encodeURIComponent(changeAt)+'&changesSinceId='+encodeURIComponent(changeId)+'&limit=50');
       if(version!==viewVersion||!$('#msgs')?.isConnected)return;
       const current=$('#msgs');
       const nearBottom=current.scrollHeight-current.scrollTop-current.clientHeight<90;
@@ -768,11 +768,16 @@ async function chat(handle, version = viewVersion) {
         current.insertAdjacentHTML('beforeend',update.messages.map(renderMessage).join(''));
         cursor=String(update.latest_id||cursor);
         if(nearBottom)current.scrollTop=current.scrollHeight;
-        const bubbles=$$('.bub[data-message-id]',current);
+        const bubbles=$('.bub[data-message-id]',current);
         while(bubbles.length>150)bubbles.shift().remove();
       }else if(update.latest_id&&Number(update.latest_id)>Number(cursor)){
         cursor=String(update.latest_id);
       }
+      (update.updates||[]).forEach(message=>{
+        const existing=current.querySelector('.bub[data-message-id="'+message.id+'"]');
+        if(existing)existing.outerHTML=renderMessage(message);
+      });
+      if(update.change_at){changeAt=String(update.change_at);changeId=String(update.change_id||changeId);}
       const readUpTo=Number(update.read_up_to_id||0);
       if(readUpTo){
         $$('.bub.me[data-message-id]',current).forEach(bubble=>{
@@ -810,7 +815,7 @@ async function groupChat(id,version=viewVersion){
   };
   const initial=await api('/api/groups/'+encodeURIComponent(id)+'?limit=50');
   if(version!==viewVersion||!view.isConnected)return;
-  let cursor=String(initial.latest_id||0),oldest=String(initial.oldest_id||0),hasMore=!!initial.has_more;
+  let cursor=String(initial.latest_id||0),changeAt=String(initial.change_at||'1970-01-01T00:00:00.000000Z'),changeId=String(initial.change_id||'0'),oldest=String(initial.oldest_id||0),hasMore=!!initial.has_more;
   let polling=false,loadingOlder=false;
   const title=initial.group.name+' <span class="mu group-members-label">'+initial.members.length+' participantes</span>';
   const historyButton=hasMore?'<button type="button" class="dm-load-older" id="group-load-older">Carregar mensagens anteriores</button>':'';
@@ -838,16 +843,18 @@ async function groupChat(id,version=viewVersion){
     if(polling||document.hidden||version!==viewVersion||!$('#group-msgs')?.isConnected)return;
     polling=true;
     try{
-      const update=await api('/api/groups/'+encodeURIComponent(id)+'?since='+encodeURIComponent(cursor)+'&limit=50');
+      const update=await api('/api/groups/'+encodeURIComponent(id)+'?since='+encodeURIComponent(cursor)+'&changesSince='+encodeURIComponent(changeAt)+'&changesSinceId='+encodeURIComponent(changeId)+'&limit=50');
       if(version!==viewVersion||!$('#group-msgs')?.isConnected)return;
       const current=$('#group-msgs'),nearBottom=current.scrollHeight-current.scrollTop-current.clientHeight<90;
       if(update.messages.length){
         current.querySelector('.empty')?.remove();
         current.insertAdjacentHTML('beforeend',update.messages.map(renderMessage).join(''));
         if(nearBottom)current.scrollTop=current.scrollHeight;
-        const bubbles=$$('.bub[data-message-id]',current);while(bubbles.length>150)bubbles.shift().remove();
+        const bubbles=$('.bub[data-message-id]',current);while(bubbles.length>150)bubbles.shift().remove();
       }
+      (update.updates||[]).forEach(message=>{const existing=current.querySelector('.bub[data-message-id="'+message.id+'"]');if(existing)existing.outerHTML=renderMessage(message);});
       cursor=String(update.latest_id||cursor);
+      if(update.change_at){changeAt=String(update.change_at);changeId=String(update.change_id||changeId);}
     }catch{}finally{polling=false;}
   };
   messageRefresh=poll;
