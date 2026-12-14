@@ -267,7 +267,7 @@ dialog .acts{display:flex;gap:8px;justify-content:flex-end}
  .nav{display:flex;flex-direction:row;justify-content:space-around;align-items:center;width:100%;gap:0}
  .nav a{min-width:0;min-height:48px;flex:1;border-radius:12px}
  .nav a .ic{width:23px;height:23px}
- .nav-notifications .notification-badge{top:0;right:calc(50% - 19px)}
+ .nav-notifications .notification-badge,.nav-messages .notification-badge{top:0;right:calc(50% - 19px)}
  .acc-wrap{display:none}
  main{width:100%;border:0;padding-bottom:calc(68px + env(safe-area-inset-bottom))}
  .top{z-index:8}
