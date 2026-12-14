@@ -514,10 +514,9 @@ app.get('/api/groups/:id',auth,async(req,res)=>{
   if(hasSince){messageQuery=columns+' AND m.id>$3 ORDER BY m.id ASC LIMIT $4';params.push(since,limit);}
   else if(hasBefore){messageQuery=columns+' AND m.id<$3 ORDER BY m.id DESC LIMIT $4';params.push(before,limit+1);}
   else{messageQuery=columns+' ORDER BY m.id DESC LIMIT $3';params.push(limit+1);}
-  const [members,messages,latest]=await Promise.all([
+  const [members,messages]=await Promise.all([
     membersQuery,
-    q(messageQuery,params),
-    q('SELECT COALESCE(MAX(id),0)::text AS latest_id FROM group_messages WHERE group_id=$1',[id])
+    q(messageQuery,params)
   ]);
   let rows=messages.rows;
   const hasMore=rows.length>limit;
