@@ -154,6 +154,52 @@ module.exports = (app, auth, q, fail) => {
     res.set('Cache-Control','private, no-store');
     res.json({items:rows});
   });
+  app.get('/api/features/communities',auth,async(req,res)=>{
+    const term=String(req.query.q||'').trim().slice(0,60);
+    const rows=await q("SELECT c.id,c.name,c.slug,c.description,c.created_at,EXISTS(SELECT 1 FROM community_members mine WHERE mine.community_id=c.id AND mine.account_id=$1) is_member,(SELECT COUNT(*)::int FROM community_members m WHERE m.community_id=c.id) member_count,(SELECT COUNT(*)::int FROM community_posts cp WHERE cp.community_id=c.id) post_count FROM communities c WHERE $2='' OR c.name ILIKE $3 OR c.description ILIKE $3 ORDER BY member_count DESC,c.created_at DESC LIMIT 50",[req.me.id,term,'%'+term+'%']);
+    res.json({items:rows.rows});
+  });
+  app.post('/api/features/communities',auth,async(req,res)=>{
+    const name=String(req.body.name||'').trim().slice(0,50),description=String(req.body.description||'').trim().slice(0,240);
+    if(name.length<3)return fail(res,400,'O nome da comunidade deve ter ao menos 3 caracteres');
+    const base=name.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,36)||'comunidade';
+    const slug=base+'-'+Date.now().toString(36);
+    const created=(await q('INSERT INTO communities(name,slug,description,owner_id) VALUES($1,$2,$3,$4) RETURNING id,name,slug,description,created_at',[name,slug,description,req.me.id])).rows[0];
+    await q("INSERT INTO community_members(community_id,account_id,role) VALUES($1,$2,'owner')",[created.id,req.me.id]);
+    res.json({...created,is_member:true,member_count:1});
+  });
+  app.get('/api/features/communities/:slug',auth,async(req,res)=>{
+    const slug=String(req.params.slug||'').toLowerCase();
+    const community=(await q("SELECT c.id,c.name,c.slug,c.description,c.created_at,EXISTS(SELECT 1 FROM community_members m WHERE m.community_id=c.id AND m.account_id=$2) is_member,(SELECT COUNT(*)::int FROM community_members m WHERE m.community_id=c.id) member_count FROM communities c WHERE c.slug=$1",[slug,req.me.id])).rows[0];
+    if(!community)return fail(res,404,'Comunidade não encontrada');
+    const items=await posts(req.me.id,"WHERE p.id IN (SELECT cp.post_id FROM community_posts cp WHERE cp.community_id=$2) AND NOT EXISTS(SELECT 1 FROM account_relations ar WHERE ar.account_id=$1 AND ar.target_id=p.account_id AND ar.kind IN ('block','mute'))",[community.id]);
+    const members=(await q('SELECT a.handle,a.name,a.color,a.avatar_url,cm.role FROM community_members cm JOIN accounts a ON a.id=cm.account_id WHERE cm.community_id=$1 ORDER BY CASE WHEN cm.role=\\'owner\\' THEN 0 ELSE 1 END,a.name LIMIT 50',[community.id])).rows;
+    res.set('Cache-Control','private, no-store');res.json({community,members,posts:items});
+  });
+  app.post('/api/features/communities/:slug/join',auth,async(req,res)=>{
+    const community=(await q('SELECT id FROM communities WHERE slug=$1',[String(req.params.slug||'').toLowerCase()])).rows[0];
+    if(!community)return fail(res,404,'Comunidade não encontrada');
+    await q("INSERT INTO community_members(community_id,account_id,role) VALUES($1,$2,'member') ON CONFLICT DO NOTHING",[community.id,req.me.id]);
+    res.json({joined:true});
+  });
+  app.delete('/api/features/communities/:slug/leave',auth,async(req,res)=>{
+    const community=(await q('SELECT id,owner_id FROM communities WHERE slug=$1',[String(req.params.slug||'').toLowerCase()])).rows[0];
+    if(!community)return fail(res,404,'Comunidade não encontrada');
+    if(String(community.owner_id)===String(req.me.id))return fail(res,400,'O proprietário não pode sair sem transferir a comunidade');
+    await q('DELETE FROM community_members WHERE community_id=$1 AND account_id=$2',[community.id,req.me.id]);
+    res.json({joined:false});
+  });
+  app.post('/api/features/communities/:slug/posts',auth,async(req,res)=>{
+    const community=(await q('SELECT id FROM communities WHERE slug=$1',[String(req.params.slug||'').toLowerCase()])).rows[0];
+    if(!community)return fail(res,404,'Comunidade não encontrada');
+    if(!(await q('SELECT 1 FROM community_members WHERE community_id=$1 AND account_id=$2',[community.id,req.me.id])).rowCount)return fail(res,403,'Entre na comunidade para publicar');
+    const body=String(req.body.body||'').trim();
+    if(!body||body.length>280)return fail(res,400,'A publicação deve ter entre 1 e 280 caracteres');
+    const post=(await q('INSERT INTO posts(account_id,body) VALUES($1,$2) RETURNING id',[req.me.id,body])).rows[0];
+    await q('INSERT INTO community_posts(community_id,post_id) VALUES($1,$2)',[community.id,post.id]);
+    res.json((await posts(req.me.id,'WHERE p.id=$2',[post.id]))[0]);
+  });
+
   app.get('/api/features/for-you',auth,async(req,res)=>{
     const where="WHERE p.created_at>NOW()-INTERVAL '30 days' AND (NOT COALESCE((SELECT s.is_private FROM account_settings s WHERE s.account_id=p.account_id),false) OR p.account_id=$1 OR EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=$1 AND f.followed_id=p.account_id)) AND NOT EXISTS(SELECT 1 FROM account_relations ar WHERE ar.account_id=$1 AND ar.target_id=p.account_id AND ar.kind IN ('block','mute'))";
     const items=await posts(req.me.id,where,[]);
