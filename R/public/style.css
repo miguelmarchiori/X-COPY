@@ -744,3 +744,14 @@ button.requested{border-color:var(--profile-accent,#1d9bf0)!important;color:var(
 .feature-dm-result b{font-size:12px}
 .feature-dm-result span{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .feature-dm-result small{font-size:10px;color:var(--mu)}
+
+
+.feature-group-create{display:grid;grid-template-columns:1fr 1.4fr auto;gap:7px;padding:10px 16px;border-bottom:1px solid var(--line)}
+.feature-group-create input{min-width:0;border:1px solid var(--line);border-radius:999px;padding:9px 12px;background:var(--bg);color:var(--tx);font-size:12px}
+.feature-group-create .btn{white-space:nowrap;padding:8px 12px;font-size:12px}
+.dm-section-title{padding:12px 16px 6px;font-size:13px;color:var(--mu);font-weight:700}
+.group-avatar{width:42px;height:42px;flex:none;border-radius:50%;display:grid;place-items:center;background:var(--hover);font-size:21px}
+.group-members-label{font-size:12px;font-weight:450;margin-left:8px}
+.group-sender{display:block;font-size:12px;margin-bottom:4px;color:var(--profile-accent,#1d9bf0)}
+.dm-unread{display:grid;place-items:center;min-width:22px;height:22px;padding:0 6px;border-radius:999px;background:var(--profile-accent,#1d9bf0);color:white;font-size:11px}
+@media(max-width:640px){.feature-group-create{grid-template-columns:1fr}.feature-group-create .btn{width:100%}}
