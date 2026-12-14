@@ -427,11 +427,13 @@ app.get('/api/dm/:handle',auth,async(req,res)=>{
     if(updates.length){changeAt=updates[updates.length-1].change_at;changeId=String(updates[updates.length-1].id);}
     latestId=rows.length?String(rows[rows.length-1].id):since;
   }else{
-    const result=await q(query,params);
+    const result=hasBefore
+      ? await q(columns+" AND m.id<$3 ORDER BY m.id DESC LIMIT $4",[req.me.id,account.id,before,limit+1])
+      : await q(columns+" ORDER BY m.id DESC LIMIT $3",[req.me.id,account.id,limit+1]);
     rows=result.rows;
     hasMore=rows.length>limit;
     if(hasMore)rows=rows.slice(0,limit);
-    if(!hasSince)rows.reverse();
+    rows.reverse();
     latestId=rows.length?String(rows[rows.length-1].id):'0';
   }
   res.set('Cache-Control','private, no-store');
