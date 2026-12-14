@@ -119,6 +119,7 @@
   }
   function applySettings(s){
     showSensitive=!!s.show_sensitive;
+    $('[data-sensitive="true"]').forEach(decorateSensitive);
     const theme=s.theme==='system'?(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark'):s.theme;
     document.documentElement.dataset.theme=theme;
     document.documentElement.dataset.font=s.font;
