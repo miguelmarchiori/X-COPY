@@ -10,7 +10,8 @@
     return data;
   };
   const dlg=$('#dlg');
-  let me=null,pinnedId=null,observer=null;
+  let me=null,pinnedId=null,observer=null,meLoading=false;
+  async function ensureMe(){if(me||meLoading)return;meLoading=true;await loadMe();meLoading=false;if(me)scan();}
   const open=(title,content)=>{
     dlg.className='feature-dialog';
     dlg.innerHTML='<div class="feature-dialog-head"><h2>'+esc(title)+'</h2><button type="button" data-feature-close aria-label="Fechar">×</button></div><div class="feature-dialog-body">'+content+'</div>';
@@ -28,6 +29,9 @@
       const data=await api('/trends');
       box.innerHTML=data.items.length?data.items.map(x=>'<a class="feature-trend" href="#/hashtag/'+encodeURIComponent(x.tag)+'"><b>#'+esc(x.tag)+'</b><small>'+x.posts+' posts</small></a>').join(''):'<p class="mu">Ainda não há hashtags em alta.</p>';
     }catch{box.innerHTML='<p class="mu">Tendências indisponíveis.</p>';}
+  }
+  function featureMenu(){
+    open('Ferramentas do R','<div class="feature-tool-grid feature-modal-tools"><button data-feature-action="poll">Criar enquete</button><button data-feature-action="drafts">Rascunhos</button><button data-feature-action="schedule">Agendar post</button><button data-feature-action="lists">Listas</button><button data-feature-action="moderation">Bloqueios e silenciados</button><button data-feature-action="settings">Configurações</button><button data-feature-action="export">Exportar meus dados</button></div><p class="feature-note">Recursos sociais e opções da conta.</p>');
   }
   function toolsPanel(){
     const right=$('#right');if(!right||$('#r-feature-tools'))return;
@@ -119,6 +123,9 @@
     }catch{}
   }
   function scan(){
+    if(!me&&$('#right'))ensureMe();
+    const nav=$('.nav');
+    if(nav&&!nav.querySelector('[data-feature-action="menu"]'))nav.insertAdjacentHTML('beforeend','<button type="button" class="feature-nav-button" data-feature-action="menu"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="5" r="2"/><circle cx="12" cy="5" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="12" cy="19" r="2"/><circle cx="19" cy="19" r="2"/></svg><span>Ferramentas</span></button>');
     toolsPanel();
     const composer=$('.composer .bar');if(composer&&!$('[data-feature-action="save-draft"]',composer))composer.insertAdjacentHTML('afterbegin','<button type="button" class="feature-save-draft" data-feature-action="save-draft">Salvar rascunho</button>');
     $$('.post[data-post-id]').forEach(decoratePost);
@@ -142,6 +149,7 @@
     const target=e.target.closest('[data-feature-vote],[data-feature-pin],[data-feature-report-post],[data-feature-use-draft],[data-feature-delete-draft],[data-feature-cancel-schedule],[data-feature-open-list],[data-feature-delete-list],[data-feature-remove-member],[data-feature-unblock],[data-feature-unmute],[data-feature-close],a[href^="#/hashtag/"]');
     if(!action&&!target)return;
     try{
+      if(action==='menu'){featureMenu();return;}
       if(action==='poll'){await pollDialog();return;}
       if(action==='drafts'){await draftsDialog();return;}
       if(action==='schedule'){await scheduleDialog();return;}
