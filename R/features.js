@@ -217,6 +217,23 @@ module.exports = (app, auth, q, fail) => {
     res.json({ok:true,rejected:true});
   });
   app.get('/api/features/admin/status',auth,async(req,res)=>res.json({is_admin:admin(req.me.handle)}));
+  app.get('/api/features/conversations/muted',auth,async(req,res)=>{
+    const rows=await q('SELECT a.handle,a.name,a.color,a.avatar_url,m.created_at FROM muted_conversations m JOIN accounts a ON a.id=m.other_account_id WHERE m.account_id=$1 ORDER BY m.created_at DESC',[req.me.id]);
+    res.json({items:rows.rows});
+  });
+  app.post('/api/features/conversations/:handle/mute',auth,async(req,res)=>{
+    const h=handle(req.params.handle);if(!validHandle(h)||h===req.me.handle)return fail(res,400,'Conversa inválida');
+    const a=(await q('SELECT id FROM accounts WHERE handle=$1',[h])).rows[0];if(!a)return fail(res,404,'Conta não encontrada');
+    await q('INSERT INTO muted_conversations(account_id,other_account_id) VALUES($1,$2) ON CONFLICT DO NOTHING',[req.me.id,a.id]);res.json({muted:true});
+  });
+  app.delete('/api/features/conversations/:handle/mute',auth,async(req,res)=>{
+    const h=handle(req.params.handle);const result=await q('DELETE FROM muted_conversations m USING accounts a WHERE m.other_account_id=a.id AND m.account_id=$1 AND a.handle=$2',[req.me.id,h]);res.json({muted:false,removed:result.rowCount});
+  });
+  app.get('/api/features/messages/search',auth,async(req,res)=>{
+    const term=String(req.query.q||'').trim().slice(0,100);if(term.length<2)return res.json({items:[]});
+    const rows=await q("SELECT m.id,m.body,m.created_at,m.from_id,m.to_id,a.handle,a.name,a.color,a.avatar_url FROM messages m JOIN accounts a ON a.id=CASE WHEN m.from_id=$1 THEN m.to_id ELSE m.from_id END WHERE (m.from_id=$1 OR m.to_id=$1) AND m.body ILIKE $2 AND m.deleted_at IS NULL ORDER BY m.id DESC LIMIT 50",[req.me.id,'%'+term.replace(/[%_]/g,'')+'%']);
+    res.set('Cache-Control','private, no-store');res.json({items:rows.rows});
+  });
   app.get('/api/features/profile-history/:handle',auth,async(req,res)=>{
     const h=handle(req.params.handle);
     if(!validHandle(h))return fail(res,400,'Perfil inválido');
