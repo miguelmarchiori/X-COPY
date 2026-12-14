@@ -999,6 +999,8 @@ const forms = {
     window.dispatchEvent(new Event('r:dm-sent'));
     if(!f.isConnected)return;
     f.reset();
+    const replyPreview=$('#dm-reply-preview');if(replyPreview){replyPreview.hidden=true;replyPreview.textContent='';}
+    const replyField=$('#dm-reply-id');if(replyField)replyField.value='';
     if(messageRefresh)await messageRefresh();
     else{clearInterval(timer);await chat(f.dataset.h,viewVersion);}
   },
