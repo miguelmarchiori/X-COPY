@@ -1249,6 +1249,15 @@ document.addEventListener('click', async (e) => {
   }
   const d = t.dataset;
   try {
+    if(t.matches('[data-n="home"]')){
+      e.preventDefault();
+      homeTab='all';
+      feedCursor=null;
+      feedBusy=false;
+      if(location.hash==='#/home')await route();
+      else location.hash='#/home';
+      return;
+    }
     if (d.auth) authScreen(d.auth);
     else if (d.close !== undefined) { dlg.classList.remove('follow-list-dialog','edit-profile-dialog'); delete dlg.dataset.followOwner; delete dlg.dataset.followKind; dlg.close(); }
     else if (d.followProfile !== undefined) { dlg.classList.remove('follow-list-dialog'); dlg.close(); }
