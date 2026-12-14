@@ -723,6 +723,7 @@ async function chat(handle, version = viewVersion) {
 
   const initial=await api('/api/dm/'+encodeURIComponent(handle)+'?limit=50');
   if(version!==viewVersion||!view.isConnected)return;
+  refreshNotificationBadge();
   let cursor=String(initial.latest_id||0),changeAt=String(initial.change_at||'0'),changeId=String(initial.change_id||'0');
   let oldest=String(initial.oldest_id||0);
   let hasMore=!!initial.has_more;
