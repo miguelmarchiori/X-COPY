@@ -654,13 +654,23 @@ function openFollowList(owner,kind,name) {
 }
 async function refreshNotificationBadge() {
   if (!me) return;
-  try {
-    const result = await api('/api/notifications/unread');
-    const badge = $('#notification-badge');
-    if (!badge || !badge.isConnected) return;
-    badge.textContent = result.count > 99 ? '99+' : String(result.count);
-    badge.hidden = !result.count;
-  } catch {}
+  const [notifications,messages] = await Promise.all([
+    api('/api/notifications/unread').catch(()=>null),
+    api('/api/dm/unread').catch(()=>null)
+  ]);
+  const badge=$('#notification-badge');
+  if(badge?.isConnected&&notifications){
+    const count=Number(notifications.count||0);
+    badge.textContent=count>99?'99+':String(count);
+    badge.hidden=!count;
+  }
+  const dmBadge=$('#dm-notification-badge');
+  if(dmBadge?.isConnected&&messages){
+    const count=Number(messages.count||0);
+    dmBadge.textContent=count>99?'99+':String(count);
+    dmBadge.hidden=!count;
+    dmBadge.setAttribute('aria-label',count+' mensagens não lidas');
+  }
 }
 async function notificationsPage(_arg, version = viewVersion) {
   const view = $('#view');
