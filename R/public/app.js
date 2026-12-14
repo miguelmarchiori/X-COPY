@@ -198,7 +198,7 @@ function shell() {
   suggestionsLoaded = false;
   refreshNotificationBadge();
   clearInterval(notificationTimer);
-  notificationTimer = setInterval(() => { if (!document.hidden && me) refreshNotificationBadge(); }, 45000);
+  notificationTimer = setInterval(() => { if (!document.hidden && me) refreshNotificationBadge(); }, 10000);
 }
 async function suggestions() {
   const version = ++suggestionVersion;
