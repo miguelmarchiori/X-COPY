@@ -172,6 +172,7 @@ module.exports = (app, auth, q, fail) => {
   }
 
 
+  app.get('/api/features/admin/status',auth,async(req,res)=>res.json({is_admin:admin(req.me.handle)}));
   app.get('/api/features/profile-history/:handle',auth,async(req,res)=>{
     const h=handle(req.params.handle);
     if(!validHandle(h))return fail(res,400,'Perfil inválido');
