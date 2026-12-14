@@ -154,6 +154,18 @@ module.exports = (app, auth, q, fail) => {
     res.set('Cache-Control','private, no-store');
     res.json({items:rows});
   });
+  app.get('/api/features/for-you',auth,async(req,res)=>{
+    const where="WHERE p.created_at>NOW()-INTERVAL '30 days' AND (NOT COALESCE((SELECT s.is_private FROM account_settings s WHERE s.account_id=p.account_id),false) OR p.account_id=$1 OR EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=$1 AND f.followed_id=p.account_id)) AND NOT EXISTS(SELECT 1 FROM account_relations ar WHERE ar.account_id=$1 AND ar.target_id=p.account_id AND ar.kind IN ('block','mute'))";
+    const items=await posts(req.me.id,where,[]);
+    const now=Date.now();
+    const score=p=>{
+      const hours=Math.max(0,(now-new Date(p.created_at).getTime())/3600000);
+      const likes=Number(p.like_count??p.likes??0),comments=Number(p.comment_count??p.comments??0),reposts=Number(p.repost_count??p.reposts??0);
+      return likes*1.6+comments*2.2+reposts*3.1+Math.max(0,72-hours)/18;
+    };
+    items.sort((a,b)=>score(b)-score(a));
+    res.set('Cache-Control','private, no-store');res.json({items:items.slice(0,50)});
+  });
   app.get('/api/features/trends',auth,async(req,res)=>{
     const r=await q("SELECT tag,COUNT(*)::int AS posts FROM (SELECT lower(m[1]) AS tag FROM posts p CROSS JOIN LATERAL regexp_matches(p.body,'#([[:alnum:]_]{2,30})','g') AS m WHERE p.created_at>NOW()-INTERVAL '7 days') tags GROUP BY tag ORDER BY posts DESC,tag LIMIT 12");
     res.json({items:r.rows});
