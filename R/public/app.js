@@ -946,10 +946,12 @@ async function showComments(id) {
   const title = post?.querySelector('.tx')?.textContent || 'Comentários';
   openDlg(`<h2>Comentários</h2>
     <div class="comment-context">${esc(title)}</div>
-    <div class="comment-list">${comments.length ? comments.map(c => `<div class="comment-item">${av(c,'sm')}<div class="pb"><div class="ph"><b>${esc(c.name)}</b><span class="mu">@${esc(c.handle)} · ${ago(c.created_at)}</span></div><p class="tx">${mentionText(c.body)}</p></div></div>`).join('') : '<p class="mu comment-empty">Seja o primeiro a comentar.</p>'}</div>
+    <div class="comment-list">${comments.length ? commentsMarkup(comments) : '<p class="mu comment-empty">Seja o primeiro a comentar.</p>'}</div>
     <form data-form="comment" data-post="${id}" class="comment-form">
-      <div class="mention-wrap"><textarea name="body" maxlength="280" placeholder="Escreva uma resposta..." aria-autocomplete="list" required></textarea><div class="mention-menu" id="mention-suggestions-comment" role="listbox" aria-label="Contas para mencionar" hidden></div></div>
-      <div class="acts"><button type="button" class="btn ghost" data-close>Fechar</button><button class="btn">Responder</button></div>
+      <div class="comment-reply-context" data-comment-reply-context hidden></div>
+      <input type="hidden" name="parentCommentId" value="">
+      <div class="mention-wrap"><textarea name="body" maxlength="280" placeholder="Escreva um comentário…" aria-autocomplete="list" required></textarea><div class="mention-menu" id="mention-suggestions-comment" role="listbox" aria-label="Contas para mencionar" hidden></div></div>
+      <div class="acts"><button type="button" class="btn ghost" data-close>Fechar</button><button class="btn">Comentar</button></div>
       <div class="err" role="alert"></div>
     </form>`);
 }
