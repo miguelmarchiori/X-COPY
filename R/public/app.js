@@ -484,6 +484,8 @@ async function postDetail(id, version = viewVersion) {
     <form class="detail-reply" data-form="detail-comment" data-post="${p.id}">
       ${av(cur())}
       <div class="detail-reply-main">
+        <div class="comment-reply-context" data-comment-reply-context hidden></div>
+        <input type="hidden" name="parentCommentId" value="">
         <label class="sr" style="position:absolute;left:-9999px" for="detail-reply">Responder ao post</label>
         <div class="mention-wrap"><textarea id="detail-reply" name="body" maxlength="280" placeholder="Postar sua resposta" aria-autocomplete="list" required></textarea><div class="mention-menu" id="mention-suggestions-detail" role="listbox" aria-label="Contas para mencionar" hidden></div></div>
         <div class="detail-reply-bottom">
