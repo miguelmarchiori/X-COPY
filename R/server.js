@@ -408,6 +408,11 @@ app.get('/api/dm',auth,async(req,res)=>{
   res.set('Cache-Control','private, no-store');
   res.json(rows.rows);
 });
+app.get('/api/dm/unread',auth,async(req,res)=>{
+  const row=(await q("SELECT ((SELECT COUNT(*) FROM messages WHERE to_id=$1 AND read_at IS NULL AND deleted_at IS NULL)+(SELECT COUNT(*) FROM group_messages m JOIN group_members gm ON gm.group_id=m.group_id WHERE gm.account_id=$1 AND m.sender_id<>$1 AND m.deleted_at IS NULL AND m.created_at>COALESCE(gm.last_read_at,'1970-01-01'::timestamptz)))::int AS count",[req.me.id])).rows[0];
+  res.set('Cache-Control','private, no-store');
+  res.json({count:Number(row?.count||0)});
+});
 app.get('/api/dm/:handle',auth,async(req,res)=>{
   const handle=String(req.params.handle||'').toLowerCase();
   const account=(await q("WITH peer AS (SELECT id,handle,name,color,avatar_url,last_seen_at FROM accounts WHERE handle=$1), presence AS (UPDATE accounts SET last_seen_at=NOW() WHERE id=$2 AND (last_seen_at IS NULL OR last_seen_at<NOW()-INTERVAL '30 seconds') RETURNING id), marked_read AS (UPDATE messages m SET read_at=NOW() FROM peer p WHERE m.from_id=p.id AND m.to_id=$2 AND m.read_at IS NULL RETURNING m.id) SELECT p.id,p.handle,p.name,p.color,p.avatar_url,(p.last_seen_at>NOW()-INTERVAL '90 seconds') AS is_online,COALESCE((SELECT MAX(id) FROM messages WHERE from_id=$2 AND to_id=p.id AND read_at IS NOT NULL),0)::text AS read_up_to_id,COALESCE((SELECT floor(extract(epoch FROM updated_at)*1000000)::bigint::text FROM messages WHERE (from_id=$2 AND to_id=p.id) OR (from_id=p.id AND to_id=$2) ORDER BY updated_at DESC,id DESC LIMIT 1),'0') AS change_at,COALESCE((SELECT id::text FROM messages WHERE (from_id=$2 AND to_id=p.id) OR (from_id=p.id AND to_id=$2) ORDER BY updated_at DESC,id DESC LIMIT 1),'0') AS change_id FROM peer p",[handle,req.me.id])).rows[0];
