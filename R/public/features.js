@@ -4,6 +4,12 @@
   const $$=(s,r=document)=>Array.from(r.querySelectorAll(s));
   const esc=(v)=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const profileCacheDelete=()=>{try{const active=me?.accounts?.find(a=>String(a.id)===String(me.active));if(active?.handle&&typeof profileCache!=='undefined')profileCache.delete(active.handle.toLowerCase());window.dispatchEvent(new Event('hashchange'));}catch{}};
+  const coreApi=async(path,method='GET',body)=>{
+    const response=await fetch('/api'+path,{method,headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok)throw Error(data.error||'Não foi possível concluir a operação.');
+    return data;
+  };
   const api=async(path,method='GET',body)=>{
     const r=await fetch('/api/features'+path,{method,headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
     const data=await r.json().catch(()=>({}));
@@ -11,7 +17,7 @@
     return data;
   };
   const dlg=$('#dlg');
-  let me=null,pinnedId=null,observer=null,meLoading=false;
+  let me=null,pinnedId=null,observer=null,meLoading=false,dmReply=null;
   const pinnedLoaded=new WeakSet();
   async function ensureMe(){if(me||meLoading)return;meLoading=true;await loadMe();meLoading=false;if(me)scan();}
   const open=(title,content)=>{
@@ -180,6 +186,31 @@
       if(header&&!$('.feature-pinned-label',header))header.insertAdjacentHTML('beforeend','<span class="feature-pinned-label">Fixado</span>');
     }
   }
+  function decorateChatMessages(){
+    const chat=$('.chat');if(!chat)return;
+    $('.bub[data-message-id]',chat).forEach(bubble=>{
+      const id=bubble.dataset.messageId;
+      if(!bubble.querySelector('[data-feature-message-actions]')){
+        const mine=bubble.classList.contains('me'),deleted=!!bubble.querySelector('i');
+        const actions=document.createElement('div');actions.className='dm-message-actions';actions.dataset.featureMessageActions='1';
+        actions.innerHTML='<button type="button" data-feature-message-reply="'+id+'" title="Responder">↩</button>'+
+          '<button type="button" data-feature-message-reaction="'+id+'" data-emoji="❤️" title="Curtir mensagem">❤️</button>'+
+          '<button type="button" data-feature-message-reaction="'+id+'" data-emoji="😂" title="Rir">😂</button>'+
+          (mine&&!deleted?'<button type="button" data-feature-message-delete="'+id+'" title="Apagar mensagem">Excluir</button>':'');
+        bubble.appendChild(actions);
+      }
+    });
+    const form=$('.send',chat),preview=$('#dm-reply-preview'),hidden=$('#dm-reply-id');
+    if(form&&preview&&hidden){
+      if(dmReply){hidden.value=dmReply.id;preview.hidden=false;preview.innerHTML='<span>Respondendo: '+esc(dmReply.text.slice(0,100))+'</span><button type="button" data-feature-clear-reply aria-label="Cancelar resposta">×</button>';}
+      else{hidden.value='';preview.hidden=true;preview.textContent='';}
+    }
+    const top=$('.top');
+    if(top&&!top.querySelector('[data-feature-conversation-mute]')){
+      const header=top.querySelector('h1');
+      if(header)header.insertAdjacentHTML('beforeend','<button type="button" class="feature-chat-mute" data-feature-conversation-mute>Silenciar conversa</button>');
+    }
+  }
   function scan(){
     if(!me&&$('#right'))ensureMe();
     const nav=$('.nav');
@@ -209,6 +240,7 @@
     }
     toolsPanel();
     if(profileInfo&&$('#profile-feature-posts')){const h=decodeURIComponent(location.hash.slice(4).split('/')[0]||'');applyPinned(h).catch(()=>{});}
+    decorateChatMessages();
     const composer=$('.composer .bar');if(composer&&!$('[data-feature-action="save-draft"]',composer))composer.insertAdjacentHTML('afterbegin','<button type="button" class="feature-save-draft" data-feature-action="save-draft">Salvar rascunho</button>');
     $$('.post[data-post-id]').forEach(decoratePost);
     $$('.detail-post .tx').forEach(decorateText);
@@ -228,7 +260,7 @@
 
   document.addEventListener('click',async e=>{
     const action=e.target.closest('[data-feature-action]')?.dataset.featureAction;
-    const target=e.target.closest('[data-feature-vote],[data-feature-pin],[data-feature-report-post],[data-feature-use-draft],[data-feature-delete-draft],[data-feature-cancel-schedule],[data-feature-open-list],[data-feature-delete-list],[data-feature-remove-member],[data-feature-unblock],[data-feature-unmute],[data-feature-close],[data-feature-likes],[data-feature-reposts],[data-feature-profile-tab],[data-follow-request-accept],[data-follow-request-reject],a[href^="#/hashtag/"]');
+    const target=e.target.closest('[data-feature-vote],[data-feature-pin],[data-feature-report-post],[data-feature-use-draft],[data-feature-delete-draft],[data-feature-cancel-schedule],[data-feature-open-list],[data-feature-delete-list],[data-feature-remove-member],[data-feature-unblock],[data-feature-unmute],[data-feature-close],[data-feature-likes],[data-feature-reposts],[data-feature-profile-tab],[data-follow-request-accept],[data-follow-request-reject],[data-feature-message-reply],[data-feature-message-reaction],[data-feature-message-delete],[data-feature-clear-reply],[data-feature-conversation-mute],a[href^="#/hashtag/"]');
     if(!action&&!target)return;
     try{
       if(action==='menu'){featureMenu();return;}
@@ -247,6 +279,28 @@
         await api('/drafts','POST',{body});alert('Rascunho salvo.');return;
       }
       if(!target)return;
+      if(target.hasAttribute('data-feature-message-reply')){
+        const bubble=target.closest('.bub[data-message-id]');
+        const bodyNode=bubble?.childNodes[1];
+        dmReply={id:target.dataset.featureMessageReply,text:(bodyNode?.textContent||'Mensagem').trim()};
+        decorateChatMessages();$('#mt')?.focus();return;
+      }
+      if(target.hasAttribute('data-feature-clear-reply')){dmReply=null;decorateChatMessages();return;}
+      if(target.hasAttribute('data-feature-message-reaction')){
+        const id=target.dataset.featureMessageReaction,handle=$('.send')?.dataset.h;if(!handle)return;
+        await coreApi('/dm/'+encodeURIComponent(handle)+'/'+id+'/reaction','POST',{emoji:target.dataset.emoji});
+        const box=$('#msgs');if(box)box.dataset.check='';return;
+      }
+      if(target.hasAttribute('data-feature-message-delete')){
+        const id=target.dataset.featureMessageDelete,handle=$('.send')?.dataset.h;if(!handle)return;
+        if(!confirm('Apagar esta mensagem?'))return;
+        await coreApi('/dm/'+encodeURIComponent(handle)+'/'+id,'DELETE');const box=$('#msgs');if(box)box.dataset.check='';return;
+      }
+      if(target.hasAttribute('data-feature-conversation-mute')){
+        const handle=$('.send')?.dataset.h;if(!handle)return;
+        await api('/conversations/'+encodeURIComponent(handle)+'/mute','POST',{});
+        alert('Conversa silenciada.');location.hash='#/messages';return;
+      }
       if(target.hasAttribute('data-feature-close')){close();return;}
       if(target.hasAttribute('data-feature-vote')){
         const result=await api('/polls/'+target.dataset.pollPost+'/vote','POST',{optionId:target.dataset.featureVote});
@@ -291,6 +345,7 @@
     }catch(err){alert(err.message);}
   });
 
+  window.addEventListener('r:dm-sent',()=>{dmReply=null;});
   document.addEventListener('submit',async e=>{
     const form=e.target;if(!form.matches('[data-feature-form]'))return;
     e.preventDefault();const data=Object.fromEntries(new FormData(form));
