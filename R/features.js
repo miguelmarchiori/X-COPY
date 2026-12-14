@@ -1,4 +1,4 @@
-module.exports = (app, auth, q, fail) => {
+module.exports = (app, auth, q, fail, posts) => {
   const validId = (v) => /^\d+$/.test(String(v || '')) ? String(v) : null;
   const handle = (v) => String(v || '').trim().replace(/^@/, '').toLowerCase();
   const validHandle = (v) => /^[a-z0-9_]{3,15}$/.test(v);
