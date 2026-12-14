@@ -881,6 +881,65 @@ async function groupChat(id,version=viewVersion){
   if(version===viewVersion)timer=setInterval(poll,8000);
 }
 
+function commentMarkup(comment,depth=0){
+  const count=value=>Number(value||0)?new Intl.NumberFormat('pt-BR',{notation:'compact',maximumFractionDigits:1}).format(Number(value)):'';
+  return `<article class="comment-thread ${depth?'comment-thread-reply':''}" data-comment-id="${comment.id}" style="--comment-depth:${Math.min(depth,1)}">
+    ${av(comment,depth?'sm':'')}
+    <div class="pb">
+      <div class="ph"><a class="nm" href="#/u/${esc(comment.handle)}">${esc(comment.name)}</a><span class="mu">@${esc(comment.handle)} · ${ago(comment.created_at)}</span></div>
+      <p class="tx">${mentionText(comment.body)}</p>
+      <div class="comment-actions">
+        ${depth?'':'<button type="button" class="comment-action" data-comment-reply="'+comment.id+'" data-comment-author="@'+esc(comment.handle)+'">Responder</button>'}
+        <button type="button" class="comment-action comment-like ${comment.liked?'on':''}" data-comment-like="${comment.id}" aria-pressed="${!!comment.liked}" aria-label="Curtir comentário">${ic('heart')}<span>${count(comment.likes)}</span></button>
+        <button type="button" class="comment-action comment-repost ${comment.reposted?'on':''}" data-comment-repost="${comment.id}" aria-pressed="${!!comment.reposted}" aria-label="Repostar comentário">${ic('repost')}<span>${count(comment.reposts)}</span></button>
+      </div>
+    </div>
+  </article>`;
+}
+function commentsMarkup(comments){
+  const ids=new Set(comments.map(comment=>String(comment.id)));
+  const children=new Map(),roots=[];
+  comments.forEach(comment=>{
+    const parent=comment.parent_comment_id==null?null:String(comment.parent_comment_id);
+    if(parent&&ids.has(parent)){
+      if(!children.has(parent))children.set(parent,[]);
+      children.get(parent).push(comment);
+    }else roots.push(comment);
+  });
+  return roots.map(root=>commentMarkup(root)+((children.get(String(root.id))||[]).map(reply=>commentMarkup(reply,1)).join(''))).join('');
+}
+function setCommentReply(commentId,author){
+  const form=$('#dlg form[data-form="comment"]')||$('#view form[data-form="detail-comment"]');
+  if(!form)return;
+  const hidden=$('[name="parentCommentId"]',form),context=$('[data-comment-reply-context]',form),field=$('textarea[name="body"]',form);
+  if(hidden)hidden.value=String(commentId);
+  if(context){context.hidden=false;context.innerHTML='Respondendo a <b>'+esc(author||'este comentário')+'</b> <button type="button" data-comment-reply-clear aria-label="Cancelar resposta">×</button>';}
+  if(field){field.placeholder='Escreva sua resposta…';field.focus();}
+}
+function clearCommentReply(form){
+  if(!form)return;
+  const hidden=$('[name="parentCommentId"]',form),context=$('[data-comment-reply-context]',form),field=$('textarea[name="body"]',form);
+  if(hidden)hidden.value='';
+  if(context){context.hidden=true;context.textContent='';}
+  if(field)field.placeholder='Escreva um comentário…';
+}
+async function toggleCommentAction(button,kind){
+  const id=button.dataset['comment'+(kind==='like'?'Like':'Repost')];
+  if(!id)return;
+  button.disabled=true;
+  try{
+    const result=await api('/api/comments/'+encodeURIComponent(id)+'/'+kind,'POST');
+    const active=kind==='like'?result.liked:result.reposted;
+    const count=kind==='like'?result.likes:result.reposts;
+    document.querySelectorAll('[data-comment-'+kind+'="'+CSS.escape(String(id))+'"]').forEach(node=>{
+      node.classList.toggle('on',!!active);
+      node.setAttribute('aria-pressed',String(!!active));
+      const value=$('span',node);
+      if(value)value.textContent=Number(count)?new Intl.NumberFormat('pt-BR',{notation:'compact',maximumFractionDigits:1}).format(Number(count)):'';
+    });
+    refreshNotificationBadge();
+  }finally{button.disabled=false;}
+}
 async function showComments(id) {
   const comments = await api(`/api/posts/${id}/comments`);
   const post = document.querySelector(`[data-comment="${id}"]`)?.closest('.post');
