@@ -305,10 +305,10 @@ app.post('/api/dm/:handle',auth,async(req,res)=>{
   const body=String(req.body.body||'').trim(),attachment=String(req.body.attachment||''),replyId=String(req.body.replyToId||'').trim();
   if(!a||String(a.id)===String(req.me.id))return fail(res,400,'Destinatário inválido');
   if(body.length>1000||(!body&&!attachment))return fail(res,400,'Mensagem inválida');
-  if(attachment&&(attachment.length>3200000||!/^data:image\\/(?:webp|jpeg|png);base64,[A-Za-z0-9+/]+=*$/.test(attachment)))return fail(res,400,'Imagem inválida ou muito grande');
+  if(attachment&&(attachment.length>3200000||!/^data:image\/(?:webp|jpeg|png);base64,[A-Za-z0-9+/]+=*$/.test(attachment)))return fail(res,400,'Imagem inválida ou muito grande');
   let reply=null;
   if(replyId){
-    if(!/^\\d+$/.test(replyId))return fail(res,400,'Resposta inválida');
+    if(!/^\d+$/.test(replyId))return fail(res,400,'Resposta inválida');
     reply=(await q('SELECT id FROM messages WHERE id=$1 AND ((from_id=$2 AND to_id=$3) OR (from_id=$3 AND to_id=$2))',[replyId,req.me.id,a.id])).rows[0];
     if(!reply)return fail(res,404,'Mensagem respondida não encontrada');
   }
@@ -318,14 +318,14 @@ app.post('/api/dm/:handle',auth,async(req,res)=>{
 });
 app.delete('/api/dm/:handle/:messageId',auth,async(req,res)=>{
   const a=(await q('SELECT id FROM accounts WHERE handle=$1',[req.params.handle.toLowerCase()])).rows[0],id=String(req.params.messageId||'');
-  if(!a||!/^\\d+$/.test(id))return fail(res,404,'Mensagem não encontrada');
+  if(!a||!/^\d+$/.test(id))return fail(res,404,'Mensagem não encontrada');
   const result=await q("UPDATE messages SET body='',attachment_url=NULL,deleted_at=NOW() WHERE id=$1 AND from_id=$2 AND to_id=$3 AND deleted_at IS NULL RETURNING id",[id,req.me.id,a.id]);
   if(!result.rowCount)return fail(res,404,'Mensagem não encontrada');
   res.json({ok:true});
 });
 app.post('/api/dm/:handle/:messageId/reaction',auth,async(req,res)=>{
   const a=(await q('SELECT id FROM accounts WHERE handle=$1',[req.params.handle.toLowerCase()])).rows[0],id=String(req.params.messageId||''),emoji=String(req.body.emoji||'');
-  if(!a||!/^\\d+$/.test(id))return fail(res,404,'Mensagem não encontrada');
+  if(!a||!/^\d+$/.test(id))return fail(res,404,'Mensagem não encontrada');
   if(!['👍','❤️','😂','😮','😢','🔥'].includes(emoji))return fail(res,400,'Reação inválida');
   if(!(await q('SELECT 1 FROM messages WHERE id=$1 AND ((from_id=$2 AND to_id=$3) OR (from_id=$3 AND to_id=$2))',[id,req.me.id,a.id])).rowCount)return fail(res,404,'Mensagem não encontrada');
   const old=(await q('SELECT emoji FROM message_reactions WHERE message_id=$1 AND account_id=$2',[id,req.me.id])).rows[0];
