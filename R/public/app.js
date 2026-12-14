@@ -675,9 +675,10 @@ async function notificationsPage(_arg, version = viewVersion) {
   const items = data.items || [];
   const html = items.map(n => {
     const target = n.type === 'follow' ? '#/u/' + encodeURIComponent(n.handle) : '#/post/' + n.post_id;
-    const extra = (n.type === 'comment' || (n.type === 'mention' && n.comment_id)) && n.comment_body ? '<p class="notification-excerpt">' + esc(n.comment_body) + '</p>' : '';
+    const action = n.comment_id && n.type === 'like' ? 'curtiu seu comentário' : n.comment_id && n.type === 'repost' ? 'repostou seu comentário' : labels[n.type];
+    const extra = n.comment_id && n.comment_body ? '<p class="notification-excerpt">' + esc(n.comment_body) + '</p>' : '';
     return '<a class="notification-item ' + (n.read_at ? '' : 'unread') + '" href="' + target + '">' +
-      av(n, 'sm') + '<div class="notification-copy"><p><b>' + esc(n.name) + '</b> <span class="mu">@' + esc(n.handle) + '</span> ' + labels[n.type] + '.</p>' +
+      av(n, 'sm') + '<div class="notification-copy"><p><b>' + esc(n.name) + '</b> <span class="mu">@' + esc(n.handle) + '</span> ' + action + '.</p>' +
       extra + '<time class="mu">' + ago(n.created_at) + '</time></div><span class="notification-dot"></span></a>';
   }).join('');
   view.innerHTML = head('Notificações') + (items.length ? '<div class="notification-list">' + html + '</div>' : '<div class="empty notification-empty">Você ainda não tem notificações.</div>');
