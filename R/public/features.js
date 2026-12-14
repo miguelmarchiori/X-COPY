@@ -17,7 +17,7 @@
     return data;
   };
   const dlg=$('#dlg');
-  let me=null,pinnedId=null,observer=null,meLoading=false,dmReply=null;
+  let me=null,pinnedId=null,observer=null,meLoading=false,dmReply=null,showSensitive=false;
   const pinnedLoaded=new WeakSet();
   async function ensureMe(){if(me||meLoading)return;meLoading=true;await loadMe();meLoading=false;if(me)scan();}
   const open=(title,content)=>{
@@ -118,6 +118,7 @@
     open('#'+data.tag,data.items.length?'<div class="feature-items">'+data.items.map(p=>'<article class="feature-item"><b>'+esc(p.name)+' · @'+esc(p.handle)+'</b><p>'+esc(p.body)+'</p><small>'+new Date(p.created_at).toLocaleString('pt-BR')+'</small></article>').join('')+'</div>':'<p class="mu">Nenhum post encontrado.</p>');
   }
   function applySettings(s){
+    showSensitive=!!s.show_sensitive;
     const theme=s.theme==='system'?(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark'):s.theme;
     document.documentElement.dataset.theme=theme;
     document.documentElement.dataset.font=s.font;
@@ -136,6 +137,25 @@
       frag.append(document.createTextNode(node.nodeValue.slice(last)));node.replaceWith(frag);
     }
   }
+  function decorateSensitive(card){
+    if(!card||card.dataset.sensitive!=='true')return;
+    const contents=[...$('.tx,.post-image',card)];
+    if(showSensitive){
+      contents.forEach(node=>node.hidden=false);
+      card.classList.remove('post-sensitive-hidden');
+      $('[data-feature-reveal-sensitive]',card)?.remove();
+      card.dataset.sensitiveRevealed='true';return;
+    }
+    if(card.dataset.sensitiveRevealed==='true')return;
+    contents.forEach(node=>node.hidden=true);
+    card.classList.add('post-sensitive-hidden');
+    if(!$('[data-feature-reveal-sensitive]',card)){
+      const button=document.createElement('button');button.type='button';button.className='post-sensitive-warning';button.dataset.featureRevealSensitive='1';
+      button.textContent='Conteúdo sensível · Mostrar publicação';
+      const header=$('.ph',card)||card.firstElementChild;
+      if(header)header.after(button);else card.prepend(button);
+    }
+  }
   function decorateImageGallery(card){
     const count=Math.min(4,Math.max(1,Number(card?.dataset.imageCount||1)));
     const first=$('.post-image',card);
@@ -152,6 +172,8 @@
     const postId=card.dataset.postId;if(!postId||card.dataset.featureDecorated)return;
     card.dataset.featureDecorated='1';
     decorateImageGallery(card);
+    const postLocation=card.dataset.location;if(postLocation){const header=$('.ph',card);if(header&&!header.querySelector('.feature-post-location'))header.insertAdjacentHTML('beforeend','<span class="feature-post-location">⌖ '+esc(postLocation)+'</span>');}
+    decorateSensitive(card);
     const text=$('.tx',card);if(text)decorateText(text);
     if(me&&card.querySelector('.ph a.nm')?.getAttribute('href')==='#/u/'+me.accounts.find(a=>String(a.id)===String(me.active))?.handle){
       const actions=$('.post-owner-actions',card);
@@ -289,6 +311,7 @@
     const composer=$('.composer .bar');if(composer&&!$('[data-feature-action="save-draft"]',composer))composer.insertAdjacentHTML('afterbegin','<button type="button" class="feature-save-draft" data-feature-action="save-draft">Salvar rascunho</button>');
     $('.post[data-post-id]').forEach(decoratePost);
     $('.detail-post[data-post-id]').forEach(decorateImageGallery);
+    $('.detail-post[data-post-id]').forEach(decorateSensitive);
     $$('.detail-post .tx').forEach(decorateText);
     $$('.post[data-post-id]').forEach(card=>{
       if(!$('.feature-report-button',card)&&card.querySelector('.post-actions')&&card.querySelector('.ph a.nm')?.getAttribute('href')!=='#/u/'+me?.accounts.find(a=>String(a.id)===String(me.active))?.handle){
@@ -353,6 +376,7 @@
         await api('/conversations/'+encodeURIComponent(handle)+'/mute','POST',{});
         alert('Conversa silenciada.');location.hash='#/messages';return;
       }
+      if(target.hasAttribute('data-feature-reveal-sensitive')){const card=target.closest('[data-sensitive="true"]');if(card){card.querySelectorAll('.tx,.post-image').forEach(node=>node.hidden=false);card.classList.remove('post-sensitive-hidden');card.dataset.sensitiveRevealed='true';target.remove();}return;}
       if(target.hasAttribute('data-feature-close')){close();return;}
       if(target.hasAttribute('data-feature-vote')){
         const result=await api('/polls/'+target.dataset.pollPost+'/vote','POST',{optionId:target.dataset.featureVote});
