@@ -112,7 +112,8 @@ app.post('/api/auth/login',async(req,res)=>{
   try{
     const u=(await q('SELECT * FROM users WHERE email=$1',[String(req.body.email||'').trim().toLowerCase()])).rows[0];
     if(!u||!check(String(req.body.password||''),u.pass))return fail(res,401,'E-mail ou senha incorretos');
-    if(u.totp_enabled&&!verifyTotp(u.totp_secret,req.body.totp_code))return res.status(401).json({error:req.body.totp_code?'Código de autenticação inválido':'É necessário o código de autenticação',requires_2fa:true});
+    if(u.totp_enabled&&!String(req.body.totp_code||'').trim())return res.json({requires_2fa:true});
+    if(u.totp_enabled&&!verifyTotp(u.totp_secret,req.body.totp_code))return fail(res,401,'Código de autenticação inválido');
     const a=await accounts(u.id);if(!a.length)return fail(res,401,'Login sem perfil');
     await session(res,u.id,a[0].id);res.json({ok:true});
   }catch(e){console.error('Falha no login:',e);fail(res,500,'Não foi possível entrar. Tente novamente.')}
