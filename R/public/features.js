@@ -41,7 +41,7 @@
   async function featureMenu(){
     let adminButton='';
     try{const status=await api('/admin/status');if(status.is_admin)adminButton='<button data-feature-action="admin">Administração</button>';}catch{}
-    open('Ferramentas do R','<div class="feature-tool-grid feature-modal-tools"><button data-feature-action="for-you">Para você</button><button data-feature-action="poll">Criar enquete</button><button data-feature-action="drafts">Rascunhos</button><button data-feature-action="schedule">Agendar post</button><button data-feature-action="lists">Listas</button><button data-feature-action="moderation">Bloqueios e silenciados</button><button data-feature-action="requests">Solicitações</button><button data-feature-action="settings">Configurações</button><button data-feature-action="export">Exportar meus dados</button><button data-feature-action="muted-conversations">Conversas silenciadas</button>'+adminButton+'</div><p class="feature-note">Recursos sociais e opções da conta.</p>');
+    open('Ferramentas do R','<div class="feature-tool-grid feature-modal-tools"><button data-feature-action="for-you">Para você</button><button data-feature-action="poll">Criar enquete</button><button data-feature-action="drafts">Rascunhos</button><button data-feature-action="schedule">Agendar post</button><button data-feature-action="lists">Listas</button><button data-feature-action="communities">Comunidades</button><button data-feature-action="moderation">Bloqueios e silenciados</button><button data-feature-action="requests">Solicitações</button><button data-feature-action="settings">Configurações</button><button data-feature-action="export">Exportar meus dados</button><button data-feature-action="muted-conversations">Conversas silenciadas</button>'+adminButton+'</div><p class="feature-note">Recursos sociais e opções da conta.</p>');
   }
   function toolsPanel(){
     const right=$('#right');if(!right||$('#r-feature-tools'))return;
@@ -60,6 +60,19 @@
     const data=await api('/scheduled');
     const list=$('#feature-schedules');if(!list)return;
     list.innerHTML=data.items.length?data.items.map(x=>'<article class="feature-item"><p>'+esc(x.body)+'</p><small>'+new Date(x.publish_at).toLocaleString('pt-BR')+'</small><div><button data-feature-cancel-schedule="'+x.id+'">Cancelar</button></div></article>').join(''):'<p class="mu">Nenhuma publicação agendada.</p>';
+  }
+  async function communitiesDialog(){
+    const data=await api('/communities');
+    open('Comunidades','<form data-feature-form="community-create">'+input('name','Nome','Ex.: Robótica')+'<label class="feature-field"><span>Descrição</span><textarea name="description" maxlength="240" rows="2" placeholder="Sobre a comunidade"></textarea></label>'+submit('Criar comunidade')+'</form><div class="feature-separator"></div><div class="feature-items">'+(data.items.length?data.items.map(c=>'<article class="feature-item"><b>'+esc(c.name)+'</b><small>/'+esc(c.slug)+' · '+c.member_count+' membros · '+c.post_count+' posts</small><p>'+esc(c.description)+'</p><div><button data-feature-community-open="'+esc(c.slug)+'">Abrir</button></div></article>').join(''):'<p class="mu">Nenhuma comunidade encontrada.</p>')+'</div>');
+  }
+  async function communityDetailDialog(slug){
+    const data=await api('/communities/'+encodeURIComponent(slug));
+    const c=data.community;
+    const posts=data.posts.map(p=>'<article class="feature-item"><b>'+esc(p.name)+' · @'+esc(p.handle)+'</b><p>'+esc(p.body)+'</p><small>'+new Date(p.created_at).toLocaleString('pt-BR')+'</small><a href="#/post/'+p.id+'">Abrir publicação</a></article>').join('');
+    const members=data.members.map(m=>'<span class="community-member">@'+esc(m.handle)+'</span>').join(' ');
+    const actions=c.is_member?'<button type="button" data-feature-community-leave="'+esc(slug)+'">Sair da comunidade</button>':'<button type="button" data-feature-community-join="'+esc(slug)+'">Entrar na comunidade</button>';
+    const composer=c.is_member?'<form data-feature-form="community-post" data-community="'+esc(slug)+'"><label class="feature-field"><span>Publicar na comunidade</span><textarea name="body" maxlength="280" rows="3" required></textarea></label>'+submit('Publicar')+'</form><div class="feature-separator"></div>':'';
+    open(c.name,'<p>'+esc(c.description)+'</p><small>'+c.member_count+' membros</small><div class="feature-items">'+actions+'</div><div class="feature-separator"></div><h3>Membros</h3><div class="community-members">'+members+'</div><div class="feature-separator"></div>'+composer+'<h3>Publicações</h3><div class="feature-items">'+(posts||'<p class="mu">Nenhuma publicação ainda.</p>')+'</div>');
   }
   async function listsDialog(){
     const data=await api('/lists');
@@ -341,7 +354,7 @@
 
   document.addEventListener('click',async e=>{
     const action=e.target.closest('[data-feature-action]')?.dataset.featureAction;
-    const target=e.target.closest('[data-feature-vote],[data-feature-pin],[data-feature-report-post],[data-feature-use-draft],[data-feature-delete-draft],[data-feature-cancel-schedule],[data-feature-open-list],[data-feature-delete-list],[data-feature-remove-member],[data-feature-unblock],[data-feature-unmute],[data-feature-close],[data-feature-likes],[data-feature-reposts],[data-feature-profile-tab],[data-follow-request-accept],[data-follow-request-reject],[data-feature-message-reply],[data-feature-message-reaction],[data-feature-message-delete],[data-feature-clear-reply],[data-feature-conversation-mute],[data-feature-unmute-conversation],a[href^="#/hashtag/"]');
+    const target=e.target.closest('[data-feature-vote],[data-feature-pin],[data-feature-report-post],[data-feature-use-draft],[data-feature-delete-draft],[data-feature-cancel-schedule],[data-feature-open-list],[data-feature-delete-list],[data-feature-remove-member],[data-feature-unblock],[data-feature-unmute],[data-feature-close],[data-feature-likes],[data-feature-reposts],[data-feature-profile-tab],[data-follow-request-accept],[data-follow-request-reject],[data-feature-message-reply],[data-feature-message-reaction],[data-feature-message-delete],[data-feature-clear-reply],[data-feature-conversation-mute],[data-feature-unmute-conversation],[data-feature-community-open],[data-feature-community-join],[data-feature-community-leave],a[href^="#/hashtag/"]');
     if(!action&&!target)return;
     try{
       if(action==='menu'){featureMenu();return;}
@@ -352,6 +365,7 @@
       if(action==='drafts'){await draftsDialog();return;}
       if(action==='schedule'){await scheduleDialog();return;}
       if(action==='lists'){await listsDialog();return;}
+      if(action==='communities'){await communitiesDialog();return;}
       if(action==='moderation'){await moderationDialog();return;}
       if(action==='muted-conversations'){await mutedConversationsDialog();return;}
       if(action==='requests'){await followRequestsDialog();return;}
@@ -384,6 +398,9 @@
         const box=$('.msgs');if(box)box.dataset.check='';return;
       }
       if(target.hasAttribute('data-feature-unmute-conversation')){await api('/conversations/'+encodeURIComponent(target.dataset.featureUnmuteConversation)+'/mute','DELETE');await mutedConversationsDialog();return;}
+      if(target.hasAttribute('data-feature-community-open')){await communityDetailDialog(target.dataset.featureCommunityOpen);return;}
+      if(target.hasAttribute('data-feature-community-join')){await api('/communities/'+encodeURIComponent(target.dataset.featureCommunityJoin)+'/join','POST',{});await communityDetailDialog(target.dataset.featureCommunityJoin);return;}
+      if(target.hasAttribute('data-feature-community-leave')){await api('/communities/'+encodeURIComponent(target.dataset.featureCommunityLeave)+'/leave','DELETE');await communitiesDialog();return;}
       if(target.hasAttribute('data-feature-conversation-mute')){
         const handle=$('.send')?.dataset.h;if(!handle)return;
         await api('/conversations/'+encodeURIComponent(handle)+'/mute','POST',{});
@@ -440,7 +457,11 @@
     e.preventDefault();const data=Object.fromEntries(new FormData(form));
     const btn=$('button[type="submit"]',form);if(btn)btn.disabled=true;
     try{
-      if(form.dataset.featureForm==='poll'){
+      if(form.dataset.featureForm==='community-create'){
+        await api('/communities','POST',{name:data.name,description:data.description||''});await communitiesDialog();
+      }else if(form.dataset.featureForm==='community-post'){
+        await api('/communities/'+encodeURIComponent(form.dataset.community)+'/posts','POST',{body:data.body});await communityDetailDialog(form.dataset.community);
+      }else if(form.dataset.featureForm==='poll'){
         const options=[data.option1,data.option2,data.option3,data.option4].filter(x=>String(x||'').trim());
         const result=await api('/polls','POST',{body:data.body,options,durationHours:Number(data.durationHours)});
         close();location.hash='#/home';setTimeout(()=>window.dispatchEvent(new Event('hashchange')),80);
