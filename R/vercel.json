@@ -13,19 +13,11 @@
       "dest": "/api/index.js"
     }
   ],
-  "functions": {
-    "api/scheduled-publisher.mjs": {
-      "experimentalTriggers": [
-        {
-          "type": "schedule/v1beta"
-        }
-      ]
-    }
-  },
   "schedules": {
     "publish-scheduled-posts": {
-      "schedule": "*/20 * * * *",
-      "function": "api/scheduled-publisher.mjs",
+      "schedule": "*/15 * * * *",
+      "path": "/api/features/cron/publish",
+      "requestMethod": "GET",
       "timezone": "America/Sao_Paulo"
     }
   }
