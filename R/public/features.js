@@ -216,6 +216,31 @@
       if(header)header.insertAdjacentHTML('beforeend','<button type="button" class="feature-chat-mute" data-feature-conversation-mute>Silenciar conversa</button>');
     }
   }
+  function decorateDmSearch(){
+    const view=$('#view');
+    if(!view||location.hash.split('/')[1]!=='messages'||location.hash.split('/')[2])return;
+    if($('#feature-dm-search'))return;
+    const top=$('.top',view);if(!top)return;
+    const wrap=document.createElement('section');
+    wrap.id='feature-dm-search';
+    wrap.className='feature-dm-search';
+    wrap.innerHTML='<label for="feature-dm-query">Buscar nas mensagens</label><input id="feature-dm-query" type="search" placeholder="Digite para buscar…" autocomplete="off"><div id="feature-dm-results"></div>';
+    top.after(wrap);
+    let timer=null,sequence=0;
+    $('#feature-dm-query',wrap).addEventListener('input',event=>{
+      clearTimeout(timer);
+      const q=event.target.value.trim(),request=++sequence;
+      timer=setTimeout(async()=>{
+        const result=$('#feature-dm-results',wrap);
+        if(!q){if(result)result.innerHTML='';return;}
+        try{
+          const data=await api('/messages/search?q='+encodeURIComponent(q));
+          if(request!==sequence||!result?.isConnected)return;
+          result.innerHTML=data.items.length?data.items.map(x=>'<a class="feature-dm-result" href="#/messages/'+encodeURIComponent(x.handle)+'"><b>@'+esc(x.handle)+'</b><span>'+esc(x.body)+'</span><small>'+new Date(x.created_at).toLocaleString('pt-BR')+'</small></a>').join(''):'<p class="mu">Nenhuma mensagem encontrada.</p>';
+        }catch(error){if(result?.isConnected)result.innerHTML='<p class="err">'+esc(error.message)+'</p>';}
+      },250);
+    });
+  }
   function scan(){
     if(!me&&$('#right'))ensureMe();
     const nav=$('.nav');
@@ -246,6 +271,7 @@
     toolsPanel();
     if(profileInfo&&$('#profile-feature-posts')){const h=decodeURIComponent(location.hash.slice(4).split('/')[0]||'');applyPinned(h).catch(()=>{});}
     decorateChatMessages();
+    decorateDmSearch();
     const composer=$('.composer .bar');if(composer&&!$('[data-feature-action="save-draft"]',composer))composer.insertAdjacentHTML('afterbegin','<button type="button" class="feature-save-draft" data-feature-action="save-draft">Salvar rascunho</button>');
     $$('.post[data-post-id]').forEach(decoratePost);
     $$('.detail-post .tx').forEach(decorateText);
