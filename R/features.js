@@ -158,6 +158,19 @@ module.exports = (app, auth, q, fail) => {
     const r=await q('SELECT r.id,r.target_kind,r.target_id,r.reason,r.status,r.created_at,a.handle AS reporter FROM reports r JOIN accounts a ON a.id=r.reporter_id ORDER BY r.created_at DESC LIMIT 200');res.json({items:r.rows});
   });
 
+
+  for (const interaction of ['likes','reposts']) {
+    app.get('/api/features/posts/:id/' + interaction, auth, async (req,res) => {
+      const postId = validId(req.params.id);
+      if (!postId) return fail(res,400,'Publicação inválida');
+      if (!(await q('SELECT 1 FROM posts WHERE id=$1',[postId])).rowCount) return fail(res,404,'Publicação não encontrada');
+      const table = interaction === 'likes' ? 'likes' : 'reposts';
+      const rows = await q('SELECT a.handle,a.name,a.color,a.avatar_url FROM ' + table + ' x JOIN accounts a ON a.id=x.account_id WHERE x.post_id=$1 ORDER BY x.account_id DESC LIMIT 100',[postId]);
+      res.set('Cache-Control','private, no-store');
+      res.json({items:rows.rows,kind:interaction});
+    });
+  }
+
   app.get('/api/features/export',auth,async(req,res)=>{
     const uid=req.s.user_id;
     const [accounts,posts,follows,likes,comments,bookmarks,messages,drafts,scheduled]=await Promise.all([
