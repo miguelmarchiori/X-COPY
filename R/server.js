@@ -404,18 +404,15 @@ app.post('/api/follow/:handle',auth,async(req,res)=>{
 });
 app.get('/api/dm',auth,async(req,res)=>{
   const id=req.me.id;
-  await q("UPDATE accounts SET last_seen_at=NOW() WHERE id=$1 AND (last_seen_at IS NULL OR last_seen_at<NOW()-INTERVAL '30 seconds')",[id]);
-  const rows=await q("WITH conversations AS (SELECT DISTINCT CASE WHEN from_id=$1 THEN to_id ELSE from_id END AS other_id FROM messages WHERE from_id=$1 OR to_id=$1) SELECT a.handle,a.name,a.color,a.avatar_url,latest.body,latest.created_at,latest.read_at,(a.last_seen_at>NOW()-INTERVAL '90 seconds') AS is_online,COALESCE(unread.unread_count,0)::int AS unread_count FROM conversations c JOIN accounts a ON a.id=c.other_id JOIN LATERAL (SELECT candidate.id,candidate.body,candidate.created_at,candidate.read_at FROM ((SELECT id,body,created_at,read_at FROM messages WHERE from_id=$1 AND to_id=a.id ORDER BY id DESC LIMIT 1) UNION ALL (SELECT id,body,created_at,read_at FROM messages WHERE from_id=a.id AND to_id=$1 ORDER BY id DESC LIMIT 1)) candidate ORDER BY candidate.id DESC LIMIT 1) latest ON true LEFT JOIN LATERAL (SELECT COUNT(*)::int AS unread_count FROM messages unread WHERE unread.from_id=a.id AND unread.to_id=$1 AND unread.read_at IS NULL) unread ON true WHERE NOT EXISTS(SELECT 1 FROM muted_conversations mc WHERE mc.account_id=$1 AND mc.other_account_id=a.id) ORDER BY latest.id DESC LIMIT 100",[id]);
+  const rows=await q("WITH presence AS (UPDATE accounts SET last_seen_at=NOW() WHERE id=$1 AND (last_seen_at IS NULL OR last_seen_at<NOW()-INTERVAL '30 seconds') RETURNING id), conversations AS (SELECT DISTINCT CASE WHEN from_id=$1 THEN to_id ELSE from_id END AS other_id FROM messages WHERE from_id=$1 OR to_id=$1) SELECT a.handle,a.name,a.color,a.avatar_url,latest.body,latest.created_at,latest.read_at,(a.last_seen_at>NOW()-INTERVAL '90 seconds') AS is_online,COALESCE(unread.unread_count,0)::int AS unread_count FROM conversations c JOIN accounts a ON a.id=c.other_id JOIN LATERAL (SELECT candidate.id,candidate.body,candidate.created_at,candidate.read_at FROM ((SELECT id,body,created_at,read_at FROM messages WHERE from_id=$1 AND to_id=a.id ORDER BY id DESC LIMIT 1) UNION ALL (SELECT id,body,created_at,read_at FROM messages WHERE from_id=a.id AND to_id=$1 ORDER BY id DESC LIMIT 1)) candidate ORDER BY candidate.id DESC LIMIT 1) latest ON true LEFT JOIN LATERAL (SELECT COUNT(*)::int AS unread_count FROM messages unread WHERE unread.from_id=a.id AND unread.to_id=$1 AND unread.read_at IS NULL) unread ON true WHERE NOT EXISTS(SELECT 1 FROM muted_conversations mc WHERE mc.account_id=$1 AND mc.other_account_id=a.id) ORDER BY latest.id DESC LIMIT 100",[id]);
   res.set('Cache-Control','private, no-store');
   res.json(rows.rows);
 });
 app.get('/api/dm/:handle',auth,async(req,res)=>{
   const handle=String(req.params.handle||'').toLowerCase();
-  const account=(await q("SELECT id,handle,name,color,avatar_url,(last_seen_at>NOW()-INTERVAL '90 seconds') is_online FROM accounts WHERE handle=$1",[handle])).rows[0];
+  const account=(await q("WITH peer AS (SELECT id,handle,name,color,avatar_url,last_seen_at FROM accounts WHERE handle=$1), presence AS (UPDATE accounts SET last_seen_at=NOW() WHERE id=$2 AND (last_seen_at IS NULL OR last_seen_at<NOW()-INTERVAL '30 seconds') RETURNING id), marked_read AS (UPDATE messages m SET read_at=NOW() FROM peer p WHERE m.from_id=p.id AND m.to_id=$2 AND m.read_at IS NULL RETURNING m.id) SELECT p.id,p.handle,p.name,p.color,p.avatar_url,(p.last_seen_at>NOW()-INTERVAL '90 seconds') AS is_online,COALESCE((SELECT MAX(id) FROM messages WHERE from_id=$2 AND to_id=p.id AND read_at IS NOT NULL),0)::text AS read_up_to_id FROM peer p",[handle,req.me.id])).rows[0];
   if(!account)return fail(res,404,'Perfil não encontrado');
   if(String(account.id)===String(req.me.id))return fail(res,400,'Conversa inválida');
-  await q("UPDATE accounts SET last_seen_at=NOW() WHERE id=$1 AND (last_seen_at IS NULL OR last_seen_at<NOW()-INTERVAL '30 seconds')",[req.me.id]);
-  await q('UPDATE messages SET read_at=NOW() WHERE from_id=$1 AND to_id=$2 AND read_at IS NULL',[account.id,req.me.id]);
 
   const rawLimit=Number(req.query.limit)||50,limit=Math.min(100,Math.max(1,rawLimit));
   const since=String(req.query.since||''),before=String(req.query.before||'');
@@ -430,10 +427,9 @@ app.get('/api/dm/:handle',auth,async(req,res)=>{
   const hasMore=rows.length>limit;
   if(hasMore)rows=rows.slice(0,limit);
   if(!hasSince)rows.reverse();
-  const cursor=(await q("SELECT COALESCE(MAX(id),0)::text AS read_up_to_id FROM messages WHERE from_id=$1 AND to_id=$2 AND read_at IS NOT NULL",[req.me.id,account.id])).rows[0];
   const latestId=rows.length?String(rows[rows.length-1].id):(hasSince?since:'0');
   res.set('Cache-Control','private, no-store');
-  res.json({with:account,messages:rows,latest_id:latestId,read_up_to_id:String(cursor.read_up_to_id||0),oldest_id:rows[0]?.id||null,has_more:hasMore});
+  res.json({with:account,messages:rows,latest_id:latestId,read_up_to_id:String(account.read_up_to_id||0),oldest_id:rows[0]?.id||null,has_more:hasMore});
 });
 app.post('/api/dm/:handle',auth,async(req,res)=>{
   const a=(await q('SELECT id FROM accounts WHERE handle=$1',[req.params.handle.toLowerCase()])).rows[0];
@@ -501,10 +497,8 @@ app.post('/api/groups',auth,async(req,res)=>{
 app.get('/api/groups/:id',auth,async(req,res)=>{
   const id=/^\d+$/.test(String(req.params.id||''))?req.params.id:null;
   if(!id)return fail(res,404,'Grupo não encontrado');
-  const group=(await q('SELECT g.id,g.name,g.created_at,gm.role FROM group_conversations g JOIN group_members gm ON gm.group_id=g.id WHERE g.id=$1 AND gm.account_id=$2',[id,req.me.id])).rows[0];
+  const group=(await q("WITH member AS (SELECT g.id,g.name,g.created_at,gm.role FROM group_conversations g JOIN group_members gm ON gm.group_id=g.id WHERE g.id=$1 AND gm.account_id=$2), mark_read AS (UPDATE group_members gm SET last_read_at=NOW() FROM member m WHERE gm.group_id=m.id AND gm.account_id=$2 AND (gm.last_read_at IS NULL OR gm.last_read_at<NOW()-INTERVAL '15 seconds') RETURNING gm.group_id), presence AS (UPDATE accounts SET last_seen_at=NOW() WHERE id=$2 AND (last_seen_at IS NULL OR last_seen_at<NOW()-INTERVAL '30 seconds') RETURNING id) SELECT * FROM member",[id,req.me.id])).rows[0];
   if(!group)return fail(res,404,'Grupo não encontrado');
-  await q("UPDATE group_members SET last_read_at=NOW() WHERE group_id=$1 AND account_id=$2 AND (last_read_at IS NULL OR last_read_at<NOW()-INTERVAL '15 seconds')",[id,req.me.id]);
-  await q("UPDATE accounts SET last_seen_at=NOW() WHERE id=$1 AND (last_seen_at IS NULL OR last_seen_at<NOW()-INTERVAL '30 seconds')",[req.me.id]);
 
   const rawLimit=Number(req.query.limit)||50,limit=Math.min(100,Math.max(1,rawLimit));
   const since=String(req.query.since||''),before=String(req.query.before||'');
