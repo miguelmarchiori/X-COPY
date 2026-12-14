@@ -536,7 +536,7 @@ function renderProfile(data, version) {
       '<button class="btn ' + (a.is_following ? 'on' : '') + '" data-follow="' + esc(a.handle) + '">' + (a.is_following ? 'Seguindo' : 'Seguir') + '</button>') +
     '</div></div><h2 class="profile-name">' + esc(a.name) + (a.verified ? ' <span class="profile-verified" title="Conta verificada">✓</span>' : '') + '</h2><div class="mu">@' + esc(a.handle) + '</div>' +
     (a.bio ? '<p class="profile-bio">' + esc(a.bio) + '</p>' : '') +
-    ((a.location || a.website) ? '<div class="profile-extra">' + (a.location ? '<span>⌖ ' + esc(a.location) + '</span>' : '') + (a.website ? '<a href="' + esc(a.website) + '" target="_blank" rel="noopener noreferrer">↗ ' + esc(a.website.replace(/^https?:/i, '').replace(/^\\/\\//, '')) + '</a>' : '') + '</div>' : '') +
+    ((a.location || a.website) ? '<div class="profile-extra">' + (a.location ? '<span>⌖ ' + esc(a.location) + '</span>' : '') + (a.website ? '<a href="' + esc(a.website) + '" target="_blank" rel="noopener noreferrer">↗ ' + esc(a.website.replace(/^https?:/i, '').replace('//', '')) + '</a>' : '') + '</div>' : '') +
     '<p class="mu profile-joined">Entrou em ' + when(a.created_at).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' }) + '</p>' +
     '<div class="stats profile-stats">' +
       '<button type="button" class="profile-stat" data-follow-list="following" data-follow-owner="' + esc(a.handle) + '" data-follow-name="' + esc(a.name) + '"><b>' + a.following + '</b> seguindo</button>' +
