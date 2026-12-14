@@ -68,6 +68,14 @@
     const s=await api('/settings');
     open('Configurações','<form data-feature-form="settings"><label class="feature-check"><input type="checkbox" name="is_private" '+(s.is_private?'checked':'')+'> Conta privada</label><label class="feature-check"><input type="checkbox" name="show_sensitive" '+(s.show_sensitive?'checked':'')+'> Exibir conteúdo sensível</label><label class="feature-field"><span>Tema</span><select name="theme"><option value="dark" '+(s.theme==='dark'?'selected':'')+'>Escuro</option><option value="light" '+(s.theme==='light'?'selected':'')+'>Claro</option><option value="system" '+(s.theme==='system'?'selected':'')+'>Sistema</option></select></label><label class="feature-field"><span>Fonte</span><select name="font"><option value="default" '+(s.font==='default'?'selected':'')+'>Padrão</option><option value="serif" '+(s.font==='serif'?'selected':'')+'>Serifada</option><option value="mono" '+(s.font==='mono'?'selected':'')+'>Monoespaçada</option></select></label>'+submit('Salvar configurações')+'</form><p class="feature-note">A preferência visual é aplicada neste navegador. A conta privada é registrada, mas ainda não altera o fluxo de aprovação de seguidores.</p>');
   }
+
+  async function interactionDialog(postId,kind){
+    const data=await api('/posts/'+postId+'/'+kind);
+    const title=kind==='likes'?'Curtiram esta publicação':'Repostaram esta publicação';
+    const rows=data.items.map(x=>'<a class="feature-person" href="#/u/'+encodeURIComponent(x.handle)+'"><span class="feature-person-avatar" style="background:'+esc(x.color)+'">'+(x.avatar_url?'<img src="'+esc(x.avatar_url)+'" alt="">':esc(x.name.slice(0,1).toUpperCase()))+'</span><span><b>'+esc(x.name)+'</b><small>@'+esc(x.handle)+'</small></span></a>').join('');
+    open(title,rows?'<div class="feature-people">'+rows+'</div>':'<p class="mu">Ninguém ainda.</p>');
+  }
+
   async function report(kind,id){
     const reason=prompt('Descreva o motivo da denúncia:');
     if(!reason||!reason.trim())return;
@@ -110,6 +118,14 @@
     }else if(!$('.feature-report-button',card)){
       const actions=$('.post-actions',card);if(actions)actions.insertAdjacentHTML('beforeend','<button class="feature-report-button" type="button" data-feature-report-post="'+postId+'" title="Denunciar publicação">Denunciar</button>');
     }
+
+    const actionBar=$('.post-actions',card);
+    if(actionBar&&!actionBar.querySelector('[data-feature-likes]')){
+      const buttons=$('.act',actionBar);
+      const repostCount=buttons[1]?.querySelector('span')?.textContent||'0';
+      const likeCount=buttons[2]?.querySelector('span')?.textContent||'0';
+      actionBar.insertAdjacentHTML('beforeend','<button type="button" class="feature-interaction-count" data-feature-likes="'+postId+'">Curtidas '+esc(likeCount)+'</button><button type="button" class="feature-interaction-count" data-feature-reposts="'+postId+'">Reposts '+esc(repostCount)+'</button>');
+    }
     try{
       const poll=await api('/polls/'+postId);
       const box=document.createElement('section');box.className='feature-poll';
@@ -146,7 +162,7 @@
 
   document.addEventListener('click',async e=>{
     const action=e.target.closest('[data-feature-action]')?.dataset.featureAction;
-    const target=e.target.closest('[data-feature-vote],[data-feature-pin],[data-feature-report-post],[data-feature-use-draft],[data-feature-delete-draft],[data-feature-cancel-schedule],[data-feature-open-list],[data-feature-delete-list],[data-feature-remove-member],[data-feature-unblock],[data-feature-unmute],[data-feature-close],a[href^="#/hashtag/"]');
+    const target=e.target.closest('[data-feature-vote],[data-feature-pin],[data-feature-report-post],[data-feature-use-draft],[data-feature-delete-draft],[data-feature-cancel-schedule],[data-feature-open-list],[data-feature-delete-list],[data-feature-remove-member],[data-feature-unblock],[data-feature-unmute],[data-feature-close],[data-feature-likes],[data-feature-reposts],a[href^="#/hashtag/"]');
     if(!action&&!target)return;
     try{
       if(action==='menu'){featureMenu();return;}
@@ -174,6 +190,9 @@
         target.textContent=result.pinned?'Desafixar':'Fixar';return;
       }
       if(target.hasAttribute('data-feature-report-post')){await report('post',target.dataset.featureReportPost);return;}
+      if(target.hasAttribute('data-feature-likes')){await interactionDialog(target.dataset.featureLikes,'likes');return;}
+      if(target.hasAttribute('data-feature-reposts')){await interactionDialog(target.dataset.featureReposts,'reposts');return;}
+
       if(target.hasAttribute('data-feature-use-draft')){
         const rows=await api('/drafts');const draft=rows.items.find(x=>String(x.id)===target.dataset.featureUseDraft);if(!draft)return;
         close();if(!$('#pt'))location.hash='#/home';setTimeout(()=>{const field=$('#pt');if(field){field.value=draft.body;field.dispatchEvent(new Event('input',{bubbles:true}));field.focus();}},120);return;
