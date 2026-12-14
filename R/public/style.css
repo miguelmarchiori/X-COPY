@@ -682,3 +682,16 @@ dialog.follow-list-dialog::backdrop{background:#000B;backdrop-filter:blur(3px)}
 .feature-person>span:last-child{display:flex;flex-direction:column;min-width:0}
 .feature-person b{font-size:14px}
 .feature-person small{font-size:12px;color:var(--mu)}
+
+
+.profile-name{display:flex;align-items:center;gap:7px}
+.profile-verified{display:inline-grid;place-items:center;width:19px;height:19px;border-radius:50%;background:#1d9bf0;color:#fff;font-size:13px;font-weight:900;line-height:1}
+.profile-extra{display:flex;align-items:center;flex-wrap:wrap;gap:14px;margin:10px 0 13px;color:var(--mu);font-size:13px}
+.profile-extra a{color:var(--profile-accent,#1d9bf0);font-weight:550;overflow-wrap:anywhere}
+.profile-extra a:hover{text-decoration:underline}
+.feature-history-button{font-size:12px;padding:7px 10px}
+.feature-history-values{font-size:13px;overflow-wrap:anywhere}
+.feature-history-values span{display:inline}
+.feature-history-values .mu{color:var(--mu)}
+.feature-item form select{width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--tx);margin-top:5px}
+.feature-item form button{margin-top:7px}
