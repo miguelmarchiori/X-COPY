@@ -430,7 +430,7 @@ app.get('/api/dm/:handle',auth,async(req,res)=>{
   const hasMore=rows.length>limit;
   if(hasMore)rows=rows.slice(0,limit);
   if(!hasSince)rows.reverse();
-  const cursor=(await q("SELECT COALESCE(MAX(id),0)::text AS latest_id,COALESCE(MAX(id) FILTER(WHERE read_at IS NOT NULL),0)::text AS read_up_to_id FROM messages WHERE from_id=$1 AND to_id=$2",[req.me.id,account.id])).rows[0];
+  const cursor=(await q("SELECT COALESCE((SELECT MAX(id) FROM messages WHERE (from_id=$1 AND to_id=$2) OR (from_id=$2 AND to_id=$1)),0)::text AS latest_id,COALESCE((SELECT MAX(id) FROM messages WHERE from_id=$1 AND to_id=$2 AND read_at IS NOT NULL),0)::text AS read_up_to_id",[req.me.id,account.id])).rows[0];
   res.set('Cache-Control','private, no-store');
   res.json({with:account,messages:rows,latest_id:String(cursor.latest_id||0),read_up_to_id:String(cursor.read_up_to_id||0),oldest_id:rows[0]?.id||null,has_more:hasMore});
 });
