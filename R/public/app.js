@@ -239,10 +239,10 @@ async function route() {
   }
 }
 const head = (title, back) => `<div class="top"><h1>${back ? `<a class="back" href="${back}" aria-label="Voltar">${ic('back')}</a>` : ''}${title}</h1></div>`;
-const postH = (p) => `<article class="post post-clickable" data-post-id="${p.id}" data-feed-key="${esc(p.feed_key || p.id)}" tabindex="0" aria-label="Abrir post de ${esc(p.name)}">${av(p)}<div class="pb">${p.reposted_by_name ? `<div class="repost-label">${ic('repost')} ${esc(p.reposted_by_name)} repostou</div>` : ''}
+const postH = (p) => `<article class="post post-clickable" data-post-id="${p.id}" data-image-count="${p.image_count||1}" data-feed-key="${esc(p.feed_key || p.id)}" tabindex="0" aria-label="Abrir post de ${esc(p.name)}">${av(p)}<div class="pb">${p.reposted_by_name ? `<div class="repost-label">${ic('repost')} ${esc(p.reposted_by_name)} repostou</div>` : ''}
   <div class="ph"><a class="nm" href="#/u/${esc(p.handle)}">${esc(p.name)}</a><span class="mu">@${esc(p.handle)} · ${ago(p.created_at)}</span></div>
   ${p.body ? `<p class="tx">${mentionText(p.body)}</p>` : ''}
-  ${p.has_image ? `<img class="post-image" tabindex="0" src="/api/posts/${p.id}/image" alt="Imagem anexada à publicação" loading="lazy" decoding="async">` : ''}
+  ${p.has_image ? `<img class="post-image" tabindex="0" src="/api/posts/${p.id}/images/0" alt="Imagem anexada à publicação" loading="lazy" decoding="async">` : ''}
   ${p.handle === cur().handle ? `<div class="post-owner-actions"><button type="button" data-edit-post="${p.id}">Editar</button><button type="button" data-delete-post="${p.id}">Excluir</button></div>` : ''}
   ${p.reposted_by === cur().handle ? `<div class="post-owner-actions"><button type="button" data-unrepost="${p.id}">Desfazer repost</button></div>` : ''}
   <div class="post-actions">
@@ -427,7 +427,7 @@ async function postDetail(id, version = viewVersion) {
     <div class="top detail-top">
       <h1><a class="back" href="${esc(postBack)}" aria-label="Voltar">${ic('back')}</a><span>Postar</span></h1>
     </div>
-    <article class="detail-post" aria-label="Publicação">
+    <article class="detail-post" data-post-id="${p.id}" data-image-count="${p.image_count||1}" aria-label="Publicação">
       <div class="detail-author">
         ${av(p)}
         <div class="detail-author-info">
@@ -437,7 +437,7 @@ async function postDetail(id, version = viewVersion) {
         ${p.is_mine ? `<div class="post-owner-actions"><button type="button" data-edit-post="${p.id}">Editar</button><button type="button" data-delete-post="${p.id}">Excluir</button></div>` : ''}
       </div>
       ${p.body ? `<p class="tx detail-body">${mentionText(p.body)}</p>` : ''}
-      ${p.has_image ? `<img class="post-image detail-post-image" tabindex="0" src="/api/posts/${p.id}/image" alt="Imagem anexada à publicação" decoding="async">` : ''}
+      ${p.has_image ? `<img class="post-image detail-post-image" tabindex="0" src="/api/posts/${p.id}/images/0" alt="Imagem anexada à publicação" decoding="async">` : ''}
       <div class="detail-time"><time>${esc(stamp)}</time></div>
       <div class="post-actions detail-actions" aria-label="Ações da publicação">
         <button class="act" data-focus-reply="${p.id}" aria-label="Responder">${ic('comment')}<span>${count(p.comments)}</span></button>
