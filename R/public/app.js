@@ -858,7 +858,18 @@ async function editForm(preserveDraft = false) {
 // ---------- eventos ----------
 const refreshMe = async (j) => { me = j || await api('/api/me'); shell(); route(); };
 const forms = {
-  login: async (d) => refreshMe((await api('/api/auth/login', 'POST', d), null)),
+  login: async (d, f) => {
+    const result=await api('/api/auth/login','POST',d);
+    if(result.requires_2fa){
+      let field=f.querySelector('[name="totp_code"]');
+      if(!field){
+        const label=document.createElement('label');label.className='field';label.innerHTML='<span>Código do aplicativo autenticador</span><input name="totp_code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="000000" required>';
+        f.querySelector('.err')?.before(label);field=label.querySelector('input');
+      }
+      field.focus();return;
+    }
+    return refreshMe(null);
+  },
   register: async (d) => refreshMe((await api('/api/auth/register', 'POST', d), null)),
   post: async (d, f) => { const p = await api('/api/posts', 'POST', {body:d.body,images:postImagesData,location:d.location,is_sensitive:d.is_sensitive==='on',video_url:d.video_url}); if (!f.isConnected) return; f.reset(); postImageData = null; postImagesData = []; const preview = $('#post-image-preview'), previewImage = $('#post-image-preview-img'), count=$('#post-image-count'); if (preview) preview.hidden = true; if (previewImage) previewImage.removeAttribute('src'); if(count)count.textContent=''; const counter = $('#cnt'), list = $('#list'); if (counter) counter.textContent = 280; if (list?.isConnected) { list.insertAdjacentHTML('afterbegin', postH(p)); list.querySelector('.empty')?.remove(); } },
   newacc: async (d) => { dlg.close(); location.hash = '#/home'; await refreshMe(await api('/api/accounts', 'POST', d)); },
