@@ -47,6 +47,7 @@ async function api(url, method = 'GET', body) {
   return j;
 }
 
+let messageRefresh = null;
 let me = null, homeTab = 'all', timer = null, notificationTimer = null, viewVersion = 0, suggestionVersion = 0, suggestionsLoaded = false, postBack = '#/home', detailSort = 'relevant', feedCursor = null, feedBusy = false, feedObserver = null;
 let mentionRequest = 0, mentionLookupTimer = null, mentionUI = { field: null, menu: null, items: [], index: 0, start: 0, end: 0 };
 const profileCache = new Map(), profileRequests = new Map();
@@ -223,6 +224,7 @@ async function suggestions() {
 async function route() {
   if (!me) return;
   clearInterval(timer);
+  messageRefresh=null;
   if (feedObserver) { feedObserver.disconnect(); feedObserver = null; }
   const version = ++viewVersion;
   const [seg = 'home', arg] = (location.hash.slice(2) || 'home').split('/');
@@ -784,6 +786,7 @@ async function chat(handle, version = viewVersion) {
       if(presence){presence.textContent=update.with.is_online?'· Online':'· Offline';presence.classList.toggle('dm-online',!!update.with.is_online);presence.classList.toggle('mu',!update.with.is_online);}
     }catch{}finally{polling=false;}
   };
+  messageRefresh=poll;
   if(version===viewVersion)timer=setInterval(poll,8000);
 }
 
@@ -847,6 +850,7 @@ async function groupChat(id,version=viewVersion){
       cursor=String(update.latest_id||cursor);
     }catch{}finally{polling=false;}
   };
+  messageRefresh=poll;
   if(version===viewVersion)timer=setInterval(poll,8000);
 }
 
@@ -985,7 +989,7 @@ const forms = {
     await refreshMe();
   },
   dmgroup: async (d) => { const handles=String(d.handles||'').split(/[\s,;]+/).map(x=>x.replace(/^@/,'')).filter(Boolean);const group=await api('/api/groups','POST',{name:d.name,handles});location.hash='#/group/'+group.id; },
-  'group-send': async (d,f) => { const file=f.querySelector('[name="attachmentFile"]')?.files?.[0];if(file)d.attachment=await encodePostImage(file,900000);delete d.attachmentFile;await api('/api/groups/'+f.dataset.group+'/messages','POST',d);if(f.isConnected){f.reset();clearInterval(timer);await groupChat(f.dataset.group,viewVersion);} },
+  'group-send': async (d,f) => { const file=f.querySelector('[name="attachmentFile"]')?.files?.[0];if(file)d.attachment=await encodePostImage(file,900000);delete d.attachmentFile;await api('/api/groups/'+f.dataset.group+'/messages','POST',d);if(f.isConnected){f.reset();if(messageRefresh)await messageRefresh();else{clearInterval(timer);await groupChat(f.dataset.group,viewVersion);}} },
   dmgo: async (d, f) => { const h = d.handle.trim().replace(/^@/, '').toLowerCase(); await api('/api/dm/' + encodeURIComponent(h)); if (f.isConnected) location.hash = '#/messages/' + h; },
   send: async (d, f) => {
     const file=f.querySelector('[name="attachmentFile"]')?.files?.[0];
@@ -994,7 +998,9 @@ const forms = {
     await api('/api/dm/'+encodeURIComponent(f.dataset.h),'POST',d);
     window.dispatchEvent(new Event('r:dm-sent'));
     if(!f.isConnected)return;
-    f.reset();clearInterval(timer);await chat(f.dataset.h,viewVersion);
+    f.reset();
+    if(messageRefresh)await messageRefresh();
+    else{clearInterval(timer);await chat(f.dataset.h,viewVersion);}
   },
   comment: async (d, f) => { const id = f.dataset.post; await api(`/api/posts/${id}/comments`, 'POST', d); refreshNotificationBadge(); if (f.isConnected) { const trigger = document.querySelector(`[data-comment="${id}"]`); if (trigger) { const count = trigger.querySelector('span'); if (count) count.textContent = String(Number(count.textContent || 0) + 1); } dlg.close(); await showComments(id); } },
   'detail-comment': async (d, f) => { const id = f.dataset.post; await api(`/api/posts/${id}/comments`, 'POST', d); refreshNotificationBadge(); if (f.isConnected) await postDetail(id, viewVersion); },
