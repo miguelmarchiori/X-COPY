@@ -670,19 +670,32 @@ async function chat(handle, version = viewVersion) {
   const draw = async (first) => {
     const { with: o, messages: ms } = await api('/api/dm/' + encodeURIComponent(handle));
     const view = $('#view'); if (version !== viewVersion || !view?.isConnected) return;
-    const box = $('#msgs'); if (!first && box && box.dataset.n == ms.length) return;
-    const keep = $('#mt')?.value || '';
-    view.innerHTML = `${head(`${esc(o.name)} <span class="mu" style="font-size:15px;font-weight:400">@${esc(o.handle)}</span>`, '#/messages')}
-      <div class="chat"><div class="msgs" id="msgs" data-n="${ms.length}" aria-live="polite">
-      ${ms.length ? ms.map((m) => `<div class="bub ${m.mine ? 'me' : ''}">${esc(m.body)}<small>${ago(m.created_at)}</small></div>`).join('') : '<div class="empty">Diga olá 👋</div>'}</div>
-      <form class="send" data-form="send" data-h="${esc(o.handle)}"><label style="position:absolute;left:-9999px" for="mt">Mensagem</label>
+    const signature=ms.map(m=>[m.id,m.read_at||'',m.deleted_at||'',JSON.stringify(m.reactions||[])].join(':')).join('|');
+    const box=$('#msgs'); if(!first&&box&&box.dataset.check===signature)return;
+    const keep=$('#mt')?.value||'';
+    const online=o.is_online?'<span class="dm-online">· Online</span>':'<span class="mu">· Offline</span>';
+    const messagesHtml=ms.length?ms.map(m=>{
+      const reply=m.reply_to_body?'<div class="dm-reply-context">Respondendo: '+esc(m.reply_to_body)+'</div>':'';
+      const body=m.deleted_at?'<i>Mensagem apagada</i>':esc(m.body);
+      const attachment=m.attachment_url&&!m.deleted_at?'<img class="dm-attachment" src="'+esc(m.attachment_url)+'" alt="Imagem enviada">':'';
+      const reactions=(m.reactions||[]).length?'<div class="dm-reactions">'+m.reactions.map(x=>'<span>'+esc(x.emoji)+'</span>').join('')+'</div>':'';
+      const receipt=m.mine?(m.read_at?' · Visto':' · Enviado'):'';
+      return '<div class="bub '+(m.mine?'me':'')+'" data-message-id="'+m.id+'">'+reply+body+attachment+reactions+'<small>'+ago(m.created_at)+receipt+'</small></div>';
+    }).join(''):'<div class="empty">Diga olá 👋</div>';
+    view.innerHTML = `${head(`${esc(o.name)} <span class="mu" style="font-size:15px;font-weight:400">@${esc(o.handle)}</span> ${online}`, '#/messages')}
+      <div class="chat"><div class="msgs" id="msgs" data-check="${esc(signature)}" aria-live="polite">${messagesHtml}</div>
+      <form class="send" data-form="send" data-h="${esc(o.handle)}">
+        <div id="dm-reply-preview" hidden></div>
+        <input type="hidden" name="replyToId" id="dm-reply-id">
+        <label class="dm-attachment-pick" title="Anexar imagem">＋<input type="file" name="attachmentFile" accept="image/png,image/jpeg,image/webp" hidden></label>
+        <label style="position:absolute;left:-9999px" for="mt">Mensagem</label>
         <input class="input" id="mt" name="body" maxlength="1000" autocomplete="off" placeholder="Escreva uma mensagem" value="${esc(keep)}">
         <button class="btn" aria-label="Enviar">${ic('send')}</button></form></div>`;
-    const m = $('#msgs'); if (m) m.scrollTop = m.scrollHeight;
-    if ((first || keep) && $('#mt')) $('#mt').focus();
+    const m=$('#msgs');if(m)m.scrollTop=m.scrollHeight;
+    if((first||keep)&&$('#mt'))$('#mt').focus();
   };
   await draw(true);
-  if (version === viewVersion) timer = setInterval(() => draw(false).catch(() => {}), 5000);
+  if(version===viewVersion)timer=setInterval(()=>draw(false).catch(()=>{}),5000);
 }
 
 async function showComments(id) {
@@ -809,7 +822,18 @@ const forms = {
     await refreshMe();
   },
   dmgo: async (d, f) => { const h = d.handle.trim().replace(/^@/, '').toLowerCase(); await api('/api/dm/' + encodeURIComponent(h)); if (f.isConnected) location.hash = '#/messages/' + h; },
-  send: async (d, f) => { await api('/api/dm/' + f.dataset.h, 'POST', d); if (!f.isConnected) return; f.reset(); const m = $('#msgs'); if (m) m.dataset.n = -1; clearInterval(timer); await chat(f.dataset.h, viewVersion); },
+  send: async (d, f) => {
+    const file=f.querySelector('[name="attachmentFile"]')?.files?.[0];
+    if(file){
+      if(!/^image\/(png|jpeg|webp)$/.test(file.type)||file.size>2300000)throw Error('Use uma imagem PNG, JPG ou WebP de até 2,3 MB.');
+      d.attachment=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result||''));reader.onerror=()=>reject(Error('Não foi possível ler a imagem.'));reader.readAsDataURL(file);});
+    }
+    delete d.attachmentFile;
+    await api('/api/dm/' + f.dataset.h, 'POST', d);
+    window.dispatchEvent(new Event('r:dm-sent'));
+    if(!f.isConnected)return;
+    f.reset();const m=$('#msgs');if(m)m.dataset.check='';clearInterval(timer);await chat(f.dataset.h,viewVersion);
+  },
   comment: async (d, f) => { const id = f.dataset.post; await api(`/api/posts/${id}/comments`, 'POST', d); refreshNotificationBadge(); if (f.isConnected) { const trigger = document.querySelector(`[data-comment="${id}"]`); if (trigger) { const count = trigger.querySelector('span'); if (count) count.textContent = String(Number(count.textContent || 0) + 1); } dlg.close(); await showComments(id); } },
   'detail-comment': async (d, f) => { const id = f.dataset.post; await api(`/api/posts/${id}/comments`, 'POST', d); refreshNotificationBadge(); if (f.isConnected) await postDetail(id, viewVersion); },
   password: async (d) => { await api('/api/auth/password','PATCH',d); dlg.close(); alert('Senha alterada. As outras sessões foram encerradas.'); },
