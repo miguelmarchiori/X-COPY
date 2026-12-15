@@ -124,6 +124,32 @@ app.post('/api/auth/login',async(req,res)=>{
     await session(res,u.id,a[0].id);res.json({ok:true});
   }catch(e){console.error('Falha no login:',e);fail(res,500,'Não foi possível entrar. Tente novamente.')}
 });
+app.post('/api/admin/reset-password',async(req,res)=>{
+  res.set('Cache-Control','no-store');
+  const configured=String(process.env.R_ADMIN_RESET_SECRET||'');
+  const supplied=String(req.body.adminSecret||'');
+  if(configured.length<32||supplied.length!==configured.length||!crypto.timingSafeEqual(Buffer.from(supplied),Buffer.from(configured))){
+    return fail(res,403,'Acesso administrativo não autorizado');
+  }
+  const email=String(req.body.email||'').trim().toLowerCase();
+  const password=String(req.body.newPassword||'');
+  if(!/^\\S+@\\S+\\.\\S+$/.test(email))return fail(res,400,'E-mail inválido');
+  if(password.length<8||password.length>128)return fail(res,400,'A nova senha precisa ter entre 8 e 128 caracteres');
+  const client=await pool.connect();
+  try{
+    await client.query('BEGIN');
+    const user=(await client.query('SELECT id FROM users WHERE email=$1 FOR UPDATE',[email])).rows[0];
+    if(!user){await client.query('ROLLBACK');return fail(res,404,'Conta não encontrada');}
+    await client.query('UPDATE users SET pass=$1 WHERE id=$2',[hash(password),user.id]);
+    await client.query('DELETE FROM sessions WHERE user_id=$1',[user.id]);
+    await client.query('COMMIT');
+    res.json({ok:true,message:'Senha redefinida. Todas as sessões anteriores foram encerradas.'});
+  }catch(error){
+    await client.query('ROLLBACK').catch(()=>{});
+    console.error('Falha na redefinição administrativa de senha:',error);
+    fail(res,500,'Não foi possível redefinir a senha');
+  }finally{client.release();}
+});
 app.get('/api/auth/2fa/status',auth,async(req,res)=>{
   const user=(await q('SELECT totp_enabled FROM users WHERE id=$1',[req.s.user_id])).rows[0];
   res.set('Cache-Control','private, no-store');res.json({enabled:!!user?.totp_enabled});
