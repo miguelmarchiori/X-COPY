@@ -129,7 +129,7 @@ app.post('/api/auth/login',async(req,res)=>{
 app.post('/api/auth/forgot-password',async(req,res)=>{
   res.set('Cache-Control','no-store');
   const email=String(req.body.email||'').trim().toLowerCase();
-  if(!/^\\S+@\\S+\\.\\S+$/.test(email))return fail(res,400,'Informe um e-mail válido');
+  if(!/^\S+@\S+\.\S+$/.test(email))return fail(res,400,'Informe um e-mail válido');
   const generic={ok:true,message:'Se houver uma conta com esse e-mail, enviaremos um link para redefinir a senha.'};
   try{
     const user=(await q('SELECT id FROM users WHERE email=$1',[email])).rows[0];
@@ -142,7 +142,7 @@ app.post('/api/auth/forgot-password',async(req,res)=>{
     await q("INSERT INTO password_resets(user_id,token_hash,expires_at) VALUES($1,$2,NOW()+INTERVAL '30 minutes')",[user.id,tokenHash]);
     const apiKey=String(process.env.RESEND_API_KEY||'');
     const from=String(process.env.R_EMAIL_FROM||'');
-    const appUrl=String(process.env.R_APP_URL||'').replace(/\\/$/,'');
+    const appUrl=String(process.env.R_APP_URL||'').replace(/\/$/,'');
     if(!apiKey||!from||!appUrl){
       await q('DELETE FROM password_resets WHERE token_hash=$1',[tokenHash]);
       console.error('Redefinição de senha: configure RESEND_API_KEY, R_EMAIL_FROM e R_APP_URL.');
