@@ -133,7 +133,7 @@ app.post('/api/admin/reset-password',async(req,res)=>{
   }
   const email=String(req.body.email||'').trim().toLowerCase();
   const password=String(req.body.newPassword||'');
-  if(!/^\\S+@\\S+\\.\\S+$/.test(email))return fail(res,400,'E-mail inválido');
+  if(!/^\S+@\S+\.\S+$/.test(email))return fail(res,400,'E-mail inválido');
   if(password.length<8||password.length>128)return fail(res,400,'A nova senha precisa ter entre 8 e 128 caracteres');
   const client=await pool.connect();
   try{
