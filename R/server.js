@@ -142,7 +142,8 @@ app.post('/api/auth/forgot-password',async(req,res)=>{
     await q("INSERT INTO password_resets(user_id,token_hash,expires_at) VALUES($1,$2,NOW()+INTERVAL '30 minutes')",[user.id,tokenHash]);
     const apiKey=String(process.env.RESEND_API_KEY||'');
     const from=String(process.env.R_EMAIL_FROM||'');
-    const appUrl=String(process.env.R_APP_URL||'').replace(/\/$/,'');
+    const appUrlRaw=String(process.env.R_APP_URL||'');
+    const appUrl=appUrlRaw.endsWith('/')?appUrlRaw.slice(0,-1):appUrlRaw;
     if(!apiKey||!from||!appUrl){
       await q('DELETE FROM password_resets WHERE token_hash=$1',[tokenHash]);
       console.error('Redefinição de senha: configure RESEND_API_KEY, R_EMAIL_FROM e R_APP_URL.');
