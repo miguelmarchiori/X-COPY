@@ -150,20 +150,26 @@ const openPost = (id) => { postBack = location.hash || '#/home'; location.hash =
 // ---------- autenticação ----------
 function authScreen(mode = 'login') {
   viewVersion++; clearInterval(timer); clearInterval(notificationTimer);
-  const reg = mode === 'register';
+  const reg = mode === 'register', forgot=mode==='forgot', reset=mode==='reset';
+  const token=new URLSearchParams(location.search).get('reset')||'';
   $('#app').innerHTML = `<div class="auth"><div class="card">
-    <div class="logo" aria-label="ℝ">ℝ</div><p class="sub">${reg ? "Um único login para gerenciar até 5 perfis." : "Entre com seu e-mail e senha."}</p>
-    <div class="tabs" role="tablist">
+    <div class="logo" aria-label="ℝ">ℝ</div><p class="sub">${forgot?'Informe seu e-mail para receber um link de redefinição.':reset?'Crie uma nova senha para sua conta.':reg?'Um único login para gerenciar até 5 perfis.':"Entre com seu e-mail e senha."}</p>
+    ${(!forgot&&!reset)?`<div class="tabs" role="tablist">
       <button role="tab" aria-selected="${!reg}" data-auth="login">Entrar</button>
-      <button role="tab" aria-selected="${reg}" data-auth="register">Criar login</button></div>
-    <form data-form="${mode}" novalidate>
+      <button role="tab" aria-selected="${reg}" data-auth="register">Criar login</button></div>`:''}
+    <form data-form="${forgot?'forgot':reset?'reset':mode}" novalidate>
       ${reg ? `<label class="field"><span>Nome do primeiro perfil</span><input name="name" maxlength="40" autocomplete="name" required></label>
       <label class="field"><span>@ do primeiro perfil</span><input name="handle" maxlength="15" autocapitalize="none" autocomplete="username" required></label>` : ''}
-      <label class="field"><span>E-mail (Gmail ou outro)</span><input name="email" type="email" autocomplete="email" placeholder="voce@gmail.com" required></label>
-      <label class="field"><span>Senha ${reg ? '(mín. 8 caracteres)' : ''}</span><input name="password" type="password" autocomplete="${reg ? 'new-password' : 'current-password'}" required></label>
+      ${(!reset)?`<label class="field"><span>E-mail (Gmail ou outro)</span><input name="email" type="email" autocomplete="email" placeholder="voce@gmail.com" required></label>`:''}
+      ${(reg||!forgot&&!reset)?`<label class="field"><span>Senha ${reg ? '(mín. 8 caracteres)' : ''}</span><input name="password" type="password" autocomplete="${reg ? 'new-password' : 'current-password'}" required></label>`:''}
+      ${reset?`<input type="hidden" name="token" value="${esc(token)}"><label class="field"><span>Nova senha</span><input name="newPassword" type="password" minlength="8" maxlength="128" autocomplete="new-password" required></label><label class="field"><span>Confirmar nova senha</span><input name="confirmPassword" type="password" minlength="8" maxlength="128" autocomplete="new-password" required></label>`:''}
       <div class="err" role="alert"></div>
-      <button class="btn">${reg ? 'Criar login' : 'Entrar'}</button>
-    </form></div></div>`;
+      <button class="btn">${forgot?'Enviar link':reset?'Salvar nova senha':reg?'Criar login':'Entrar'}</button>
+    </form>
+    ${mode==='login'?'<p class="sub"><button type="button" class="link-btn" data-auth="forgot">Esqueceu a senha?</button></p>':''}
+    ${(forgot||reset)?'<p class="sub"><button type="button" class="link-btn" data-auth="login">Voltar para entrar</button></p>':''}
+  </div></div>`;
+  if(reset&&!token){const error=$('.err');if(error)error.textContent='Link inválido. Solicite uma nova redefinição.';}
 }
 
 // ---------- shell ----------
@@ -1047,6 +1053,8 @@ async function editForm(preserveDraft = false) {
 // ---------- eventos ----------
 const refreshMe = async (j) => { me = j || await api('/api/me'); shell(); route(); };
 const forms = {
+  forgot: async (d) => { const result=await api('/api/auth/forgot-password','POST',d); const form=$('[data-form="forgot"]'); if(form){form.innerHTML='<p class="sub">'+esc(result.message||'Se houver uma conta com esse e-mail, enviaremos um link.')+'</p><button type="button" class="btn ghost" data-auth="login">Voltar para entrar</button>';} },
+  reset: async (d) => { if(d.newPassword!==d.confirmPassword)throw new Error('As senhas não coincidem.'); await api('/api/auth/reset-password','POST',{token:d.token,newPassword:d.newPassword}); history.replaceState(null,'',location.pathname+location.hash); authScreen('login'); const error=$('.err'); if(error)error.textContent='Senha redefinida. Entre com sua nova senha.'; },
   login: async (d, f) => {
     const result=await api('/api/auth/login','POST',d);
     if(result.requires_2fa){
@@ -1432,7 +1440,7 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 window.addEventListener('hashchange', route);
-(async () => { try { me = await api('/api/me'); shell(); route(); } catch { authScreen(); } })();
+(async () => { const resetToken=new URLSearchParams(location.search).get('reset'); if(resetToken){authScreen('reset');return;} try { me = await api('/api/me'); shell(); route(); } catch { authScreen(); } })();
 
 document.addEventListener('click',event=>{
   if(!event.target.closest('[data-remove-post-image]'))return;
