@@ -113,7 +113,7 @@ async function profilePostsByHandle(handle,viewerId){
     ORDER BY p.id DESC
   `,[handle,viewerId])).rows;
 }
-async function info(req){const [u,a]=await Promise.all([q('SELECT email FROM users WHERE id=$1',[req.s.user_id]),accounts(req.s.user_id)]);if(!u.rows[0])throw Error('Conta de acesso não encontrada');return {email:u.rows[0].email,accounts:a,active:req.me.id}}
+async function info(req){const [u,a]=await Promise.all([q('SELECT email FROM users WHERE id=$1',[req.s.user_id]),accounts(req.s.user_id)]);if(!u.rows[0])throw Error('Conta de acesso não encontrada');const adminEmail=String(process.env.R_ADMIN_EMAIL||'').trim().toLowerCase();return {email:u.rows[0].email,isAdmin:!!adminEmail&&u.rows[0].email.toLowerCase()===adminEmail,accounts:a,active:req.me.id}}
 async function session(res,uid,aid){const t=crypto.randomBytes(32).toString('hex');await q('INSERT INTO sessions(token,user_id,account_id) VALUES($1,$2,$3)',[t,uid,aid]);res.setHeader('Set-Cookie','sid='+t+'; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000'+(process.env.NODE_ENV==='production'?'; Secure':''))}
 app.post('/api/auth/register',async(req,res)=>{const c=await pool.connect();try{const email=String(req.body.email||'').trim().toLowerCase(),pw=String(req.body.password||'');if(!/^\S+@\S+\.\S+$/.test(email))throw Error('E-mail inválido');if(pw.length<8||pw.length>128)throw Error('A senha precisa ter entre 8 e 128 caracteres');await c.query('BEGIN');if((await c.query('SELECT 1 FROM users WHERE email=$1',[email])).rowCount)throw Error('E-mail já cadastrado');const uid=(await c.query('INSERT INTO users(email,pass) VALUES($1,$2) RETURNING id',[email,hash(pw)])).rows[0].id;const aid=await makeAccount(uid,req.body.handle,req.body.name,c);const t=crypto.randomBytes(32).toString('hex');await c.query('INSERT INTO sessions(token,user_id,account_id) VALUES($1,$2,$3)',[t,uid,aid]);await c.query('COMMIT');res.setHeader('Set-Cookie','sid='+t+'; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000'+(process.env.NODE_ENV==='production'?'; Secure':''));res.json({ok:true})}catch(e){await c.query('ROLLBACK').catch(()=>{});fail(res,400,e.message)}finally{c.release()}});
 app.post('/api/auth/login',async(req,res)=>{
@@ -159,6 +159,27 @@ app.post('/api/auth/forgot-password',async(req,res)=>{
     }
     res.json(generic);
   }catch(error){console.error('Falha na solicitação de redefinição:',error);fail(res,500,'Não foi possível processar a solicitação.')}
+});
+app.post('/api/admin/password-reset',auth,async(req,res)=>{
+  res.set('Cache-Control','no-store');
+  try{
+    const adminEmail=String(process.env.R_ADMIN_EMAIL||'').trim().toLowerCase();
+    if(!adminEmail)return fail(res,503,'A redefinição administrativa ainda não foi configurada.');
+    const admin=(await q('SELECT email FROM users WHERE id=$1',[req.s.user_id])).rows[0];
+    if(!admin||admin.email.toLowerCase()!==adminEmail)return fail(res,403,'Acesso restrito ao administrador.');
+    const email=String(req.body.email||'').trim().toLowerCase();
+    if(!/^\S+@\S+\.\S+$/.test(email))return fail(res,400,'Informe um e-mail válido.');
+    const target=(await q('SELECT id FROM users WHERE email=$1',[email])).rows[0];
+    if(!target)return fail(res,404,'Não existe uma conta com esse e-mail.');
+    if(target.id===req.s.user_id)return fail(res,400,'Use a opção Alterar senha para sua própria conta.');
+    const token=crypto.randomBytes(32).toString('hex');
+    const tokenHash=crypto.createHash('sha256').update(token).digest('hex');
+    await q("DELETE FROM password_resets WHERE user_id=$1 OR expires_at<NOW() OR used_at IS NOT NULL",[target.id]);
+    await q("INSERT INTO password_resets(user_id,token_hash,expires_at) VALUES($1,$2,NOW()+INTERVAL '30 minutes')",[target.id,tokenHash]);
+    const base=String(process.env.R_APP_URL||'').trim().replace(/\/$/,'');
+    if(!base){await q('DELETE FROM password_resets WHERE token_hash=$1',[tokenHash]);return fail(res,503,'R_APP_URL não está configurada.');}
+    res.json({ok:true,email,resetUrl:base+'/?reset='+token,expiresInMinutes:30});
+  }catch(error){console.error('Falha na redefinição administrativa:',error);fail(res,500,'Não foi possível gerar o link.');}
 });
 app.post('/api/auth/reset-password',async(req,res)=>{
   res.set('Cache-Control','no-store');
