@@ -47,6 +47,8 @@ function verifyTotp(secret,code){
 
 const init=(async()=>{const client=await pool.connect();try{await client.query('BEGIN');await client.query('SELECT pg_advisory_xact_lock(78451239)');const ddl=[
 'CREATE TABLE IF NOT EXISTS users(id BIGSERIAL PRIMARY KEY,email TEXT UNIQUE NOT NULL,pass TEXT NOT NULL,created_at TIMESTAMPTZ DEFAULT NOW())',
+'CREATE TABLE IF NOT EXISTS password_resets(id BIGSERIAL PRIMARY KEY,user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,token_hash TEXT NOT NULL UNIQUE,expires_at TIMESTAMPTZ NOT NULL,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),used_at TIMESTAMPTZ)',
+'CREATE INDEX IF NOT EXISTS idx_password_resets_user_created ON password_resets(user_id,created_at DESC)',
 'ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_secret TEXT',
 'ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_pending_secret TEXT',
 'ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_enabled BOOLEAN NOT NULL DEFAULT false',
@@ -124,36 +126,57 @@ app.post('/api/auth/login',async(req,res)=>{
     await session(res,u.id,a[0].id);res.json({ok:true});
   }catch(e){console.error('Falha no login:',e);fail(res,500,'Não foi possível entrar. Tente novamente.')}
 });
-app.post('/api/admin/reset-password',auth,async(req,res)=>{
-  res.set('Cache-Control','private, no-store');
+app.post('/api/auth/forgot-password',async(req,res)=>{
+  res.set('Cache-Control','no-store');
+  const email=String(req.body.email||'').trim().toLowerCase();
+  if(!/^\\S+@\\S+\\.\\S+$/.test(email))return fail(res,400,'Informe um e-mail válido');
+  const generic={ok:true,message:'Se houver uma conta com esse e-mail, enviaremos um link para redefinir a senha.'};
   try{
-    const actor=(await q('SELECT email,totp_enabled FROM users WHERE id=$1',[req.s.user_id])).rows[0];
-    const admins=String(process.env.R_ADMIN_EMAILS||'').split(',').map(value=>value.trim().toLowerCase()).filter(Boolean);
-    if(!actor||!actor.totp_enabled||!admins.includes(String(actor.email||'').toLowerCase())){
-      return fail(res,403,'Acesso administrativo não autorizado. A conta administrativa precisa estar autorizada e ter autenticação em duas etapas ativada.');
+    const user=(await q('SELECT id FROM users WHERE email=$1',[email])).rows[0];
+    if(!user)return res.json(generic);
+    const recent=await q("SELECT 1 FROM password_resets WHERE user_id=$1 AND created_at>NOW()-INTERVAL '2 minutes' LIMIT 1",[user.id]);
+    if(recent.rowCount)return res.json(generic);
+    const token=crypto.randomBytes(32).toString('hex');
+    const tokenHash=crypto.createHash('sha256').update(token).digest('hex');
+    await q("DELETE FROM password_resets WHERE user_id=$1 OR expires_at<NOW() OR used_at IS NOT NULL",[user.id]);
+    await q("INSERT INTO password_resets(user_id,token_hash,expires_at) VALUES($1,$2,NOW()+INTERVAL '30 minutes')",[user.id,tokenHash]);
+    const apiKey=String(process.env.RESEND_API_KEY||'');
+    const from=String(process.env.R_EMAIL_FROM||'');
+    const appUrl=String(process.env.R_APP_URL||'').replace(/\\/$/,'');
+    if(!apiKey||!from||!appUrl){
+      await q('DELETE FROM password_resets WHERE token_hash=$1',[tokenHash]);
+      console.error('Redefinição de senha: configure RESEND_API_KEY, R_EMAIL_FROM e R_APP_URL.');
+      return fail(res,503,'O envio de e-mails ainda não está configurado. Tente novamente mais tarde.');
     }
-    const email=String(req.body.email||'').trim().toLowerCase();
-    const password=String(req.body.newPassword||'');
-    if(!/^\\S+@\\S+\\.\\S+$/.test(email))return fail(res,400,'E-mail inválido');
-    if(password.length<8||password.length>128)return fail(res,400,'A nova senha precisa ter entre 8 e 128 caracteres');
-    const client=await pool.connect();
-    try{
-      await client.query('BEGIN');
-      const user=(await client.query('SELECT id FROM users WHERE email=$1 FOR UPDATE',[email])).rows[0];
-      if(!user){await client.query('ROLLBACK');return fail(res,404,'Conta não encontrada');}
-      await client.query('UPDATE users SET pass=$1 WHERE id=$2',[hash(password),user.id]);
-      await client.query('DELETE FROM sessions WHERE user_id=$1',[user.id]);
-      await client.query('COMMIT');
-      res.json({ok:true,message:'Senha redefinida. Todas as sessões anteriores foram encerradas.'});
-    }catch(error){
-      await client.query('ROLLBACK').catch(()=>{});
-      console.error('Falha na redefinição administrativa de senha:',error);
-      fail(res,500,'Não foi possível redefinir a senha');
-    }finally{client.release();}
-  }catch(error){
-    console.error('Falha ao validar acesso administrativo:',error);
-    fail(res,500,'Não foi possível validar o acesso administrativo');
-  }
+    const link=appUrl+'/?reset='+token;
+    const response=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+apiKey,'Content-Type':'application/json'},body:JSON.stringify({from,to:[email],subject:'Redefinição de senha do R',html:'<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#17202a"><h2>Redefinir senha</h2><p>Recebemos uma solicitação para redefinir a senha da sua conta no R.</p><p><a href="'+link+'" style="display:inline-block;background:#1d9bf0;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none">Criar nova senha</a></p><p>O link expira em 30 minutos e só pode ser usado uma vez. Se você não solicitou isso, ignore este e-mail.</p></div>'})});
+    if(!response.ok){
+      const detail=await response.text().catch(()=> '');
+      console.error('Falha no provedor de e-mail:',response.status,detail.slice(0,500));
+      await q('DELETE FROM password_resets WHERE token_hash=$1',[tokenHash]);
+      return fail(res,502,'Não foi possível enviar o e-mail agora. Tente novamente mais tarde.');
+    }
+    res.json(generic);
+  }catch(error){console.error('Falha na solicitação de redefinição:',error);fail(res,500,'Não foi possível processar a solicitação.')}
+});
+app.post('/api/auth/reset-password',async(req,res)=>{
+  res.set('Cache-Control','no-store');
+  const token=String(req.body.token||''),password=String(req.body.newPassword||'');
+  if(!/^[a-f0-9]{64}$/.test(token))return fail(res,400,'Link inválido ou expirado. Solicite outro e-mail.');
+  if(password.length<8||password.length>128)return fail(res,400,'A nova senha precisa ter entre 8 e 128 caracteres.');
+  const tokenHash=crypto.createHash('sha256').update(token).digest('hex');
+  const client=await pool.connect();
+  try{
+    await client.query('BEGIN');
+    const reset=(await client.query("SELECT id,user_id FROM password_resets WHERE token_hash=$1 AND used_at IS NULL AND expires_at>NOW() FOR UPDATE",[tokenHash])).rows[0];
+    if(!reset){await client.query('ROLLBACK');return fail(res,400,'Link inválido ou expirado. Solicite outro e-mail.');}
+    await client.query('UPDATE users SET pass=$1 WHERE id=$2',[hash(password),reset.user_id]);
+    await client.query('DELETE FROM sessions WHERE user_id=$1',[reset.user_id]);
+    await client.query('UPDATE password_resets SET used_at=NOW() WHERE user_id=$1 AND used_at IS NULL',[reset.user_id]);
+    await client.query('COMMIT');
+    res.json({ok:true,message:'Senha redefinida. Entre com sua nova senha.'});
+  }catch(error){await client.query('ROLLBACK').catch(()=>{});console.error('Falha ao redefinir senha:',error);fail(res,500,'Não foi possível redefinir a senha.');}
+  finally{client.release();}
 });
 app.get('/api/auth/2fa/status',auth,async(req,res)=>{
   const user=(await q('SELECT totp_enabled FROM users WHERE id=$1',[req.s.user_id])).rows[0];
