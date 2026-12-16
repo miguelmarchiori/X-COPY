@@ -231,6 +231,27 @@ app.post('/api/auth/2fa/disable',auth,async(req,res)=>{
 });
 app.patch('/api/auth/password',auth,async(req,res)=>{const current=String(req.body.currentPassword||''),next=String(req.body.newPassword||''),confirm=String(req.body.confirmPassword||'');if(next.length<8||next.length>128)return fail(res,400,'A nova senha precisa ter entre 8 e 128 caracteres');if(next!==confirm)return fail(res,400,'A confirmação da nova senha não confere');const user=(await q('SELECT pass FROM users WHERE id=$1',[req.s.user_id])).rows[0];if(!user||!check(current,user.pass))return fail(res,401,'A senha atual está incorreta');if(current===next)return fail(res,400,'Escolha uma senha diferente da atual');await q('UPDATE users SET pass=$1 WHERE id=$2',[hash(next),req.s.user_id]);await q('DELETE FROM sessions WHERE user_id=$1 AND token<>$2',[req.s.user_id,req.s.token]);res.json({ok:true})});
 app.post('/api/auth/logout',auth,async(req,res)=>{await q('DELETE FROM sessions WHERE token=$1',[req.s.token]);res.setHeader('Set-Cookie','sid=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0'+(process.env.NODE_ENV==='production'?'; Secure':''));res.json({ok:true})});
+app.post('/api/account/delete',auth,async(req,res)=>{
+  const password=String(req.body.password||'');
+  if(!password||password.length>128)return fail(res,400,'Confirme sua senha para excluir a conta');
+  const user=(await q('SELECT pass,totp_secret,totp_enabled FROM users WHERE id=$1',[req.s.user_id])).rows[0];
+  if(!user||!check(password,user.pass))return fail(res,401,'Senha incorreta');
+  if(user.totp_enabled&&!verifyTotp(user.totp_secret,req.body.totp_code))return fail(res,401,'Código de autenticação inválido');
+  const client=await pool.connect();
+  try{
+    await client.query('BEGIN');
+    const removed=await client.query('DELETE FROM users WHERE id=$1 RETURNING id',[req.s.user_id]);
+    if(!removed.rowCount){await client.query('ROLLBACK');return fail(res,404,'Conta não encontrada');}
+    await client.query('COMMIT');
+    res.setHeader('Set-Cookie','sid=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0'+(process.env.NODE_ENV==='production'?'; Secure':''));
+    res.set('Cache-Control','no-store');
+    res.json({ok:true,message:'Conta e dados associados excluídos.'});
+  }catch(e){
+    await client.query('ROLLBACK').catch(()=>{});
+    console.error('Falha ao excluir conta:',e);
+    fail(res,500,'Não foi possível excluir a conta. Tente novamente.');
+  }finally{client.release();}
+});
 app.get('/api/health',async(req,res)=>{await q('SELECT 1');res.json({ok:true,database:'connected'})});
 app.get('/api/me',auth,async(req,res)=>res.json(await info(req)));
 app.post('/api/accounts',auth,async(req,res)=>{try{if((await accounts(req.s.user_id)).length>=MAX)throw Error('Limite de 5 contas');const id=await makeAccount(req.s.user_id,req.body.handle,req.body.name);await q('UPDATE sessions SET account_id=$1 WHERE token=$2',[id,req.s.token]);req.me.id=id;res.json(await info(req))}catch(e){fail(res,400,e.message)}});
