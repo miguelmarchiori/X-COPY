@@ -9,6 +9,9 @@ test('sensitive endpoints have explicit, bounded policies', () => {
   assert.deepEqual(ratePolicy({ method: 'POST', path: '/api/auth/register' }), ['register', 5, 3600]);
   assert.deepEqual(ratePolicy({ method: 'POST', path: '/api/auth/forgot-password' }), ['recovery', 3, 900]);
   assert.deepEqual(ratePolicy({ method: 'POST', path: '/api/auth/reset-password' }), ['reset', 8, 900]);
+  assert.deepEqual(ratePolicy({ method: 'PATCH', path: '/api/auth/password' }), ['password-change', 5, 900]);
+  assert.deepEqual(ratePolicy({ method: 'POST', path: '/api/admin/password-reset' }), ['admin-reset', 5, 900]);
+  assert.deepEqual(ratePolicy({ method: 'GET', path: '/api/features/export' }), ['export', 3, 900]);
   assert.deepEqual(ratePolicy({ method: 'POST', path: '/api/auth/2fa/enable' }), ['two-factor', 10, 900]);
   assert.deepEqual(ratePolicy({ method: 'POST', path: '/api/account/delete' }), ['account-delete', 5, 900]);
 });
