@@ -219,10 +219,6 @@ async function suggestions() {
       <div class="right-footer-links">
         <a href="/terms.html">Termos</a>
         <a href="/privacy.html">Privacidade</a>
-        <a href="https://support.x.com/articles/20170514" target="_blank" rel="noopener noreferrer">Cookies</a>
-        <a href="https://help.x.com/resources/accessibility" target="_blank" rel="noopener noreferrer">Acessibilidade</a>
-        <a href="https://business.x.com/help/troubleshooting/how-twitter-ads-work.html?ref=web-twc-ao-gbl-adsinfo&amp;utm_source=twc&amp;utm_medium=web&amp;utm_campaign=ao&amp;utm_content=adsinfo" target="_blank" rel="noopener noreferrer">Informações de anúncios</a>
-        <span>Mais</span>
       </div>
       <div class="right-footer-copy">© 2026 R Corp.</div>
     </footer>`;
