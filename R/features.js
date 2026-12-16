@@ -352,6 +352,8 @@ module.exports = (app, auth, q, fail, posts) => {
       list_members: q('SELECT lm.* FROM list_members lm JOIN user_lists l ON l.id=lm.list_id WHERE l.owner_id IN '+owned+' OR lm.account_id IN '+owned,[uid]),
       reports: q('SELECT * FROM reports WHERE reporter_id IN '+owned,[uid]),
       poll_votes: q('SELECT * FROM poll_votes WHERE account_id IN '+owned,[uid]),
+      polls: q('SELECT poll.* FROM polls poll JOIN posts p ON p.id=poll.post_id WHERE p.account_id IN '+owned+' ORDER BY poll.id',[uid]),
+      poll_options: q('SELECT po.* FROM poll_options po JOIN polls poll ON poll.id=po.poll_id JOIN posts p ON p.id=poll.post_id WHERE p.account_id IN '+owned+' ORDER BY po.poll_id,po.position',[uid]),
       groups: q('SELECT DISTINCT g.* FROM group_conversations g JOIN group_members gm ON gm.group_id=g.id WHERE gm.account_id IN '+owned+' OR g.owner_id IN '+owned,[uid]),
       group_memberships: q('SELECT * FROM group_members WHERE account_id IN '+owned+' OR group_id IN (SELECT id FROM group_conversations WHERE owner_id IN '+owned+')',[uid]),
       group_messages: q('SELECT gm.* FROM group_messages gm WHERE gm.sender_id IN '+owned+' OR gm.group_id IN (SELECT group_id FROM group_members WHERE account_id IN '+owned+') ORDER BY gm.id',[uid]),
