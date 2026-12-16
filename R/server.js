@@ -77,6 +77,8 @@ const init=(async()=>{const client=await pool.connect();try{await client.query('
 'CREATE TABLE IF NOT EXISTS users(id BIGSERIAL PRIMARY KEY,email TEXT UNIQUE NOT NULL,pass TEXT NOT NULL,created_at TIMESTAMPTZ DEFAULT NOW())',
 'CREATE TABLE IF NOT EXISTS password_resets(id BIGSERIAL PRIMARY KEY,user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,token_hash TEXT NOT NULL UNIQUE,expires_at TIMESTAMPTZ NOT NULL,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),used_at TIMESTAMPTZ)',
 'CREATE INDEX IF NOT EXISTS idx_password_resets_user_created ON password_resets(user_id,created_at DESC)',
+'CREATE TABLE IF NOT EXISTS rate_limit_buckets(bucket_key TEXT PRIMARY KEY,hit_count INTEGER NOT NULL,reset_at TIMESTAMPTZ NOT NULL)',
+'CREATE INDEX IF NOT EXISTS idx_rate_limit_reset ON rate_limit_buckets(reset_at)',
 'ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_secret TEXT',
 'ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_pending_secret TEXT',
 'ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_enabled BOOLEAN NOT NULL DEFAULT false',
@@ -137,6 +139,45 @@ app.use((req,res,next)=>{
   }catch{return fail(res,403,'Origem da solicitação inválida');}
 });
 app.use(async(req,res,next)=>{try{await init;next()}catch(e){console.error(e);fail(res,503,'Banco de dados indisponível')}});
+app.set('trust proxy',1);
+const ratePolicy=(req)=>{
+  const path=req.path;
+  if(req.method==='POST'&&path==='/api/auth/login')return ['login',10,15*60];
+  if(req.method==='POST'&&path==='/api/auth/register')return ['register',5,60*60];
+  if(req.method==='POST'&&path==='/api/auth/forgot-password')return ['recovery',3,15*60];
+  if(req.method==='POST'&&path==='/api/auth/reset-password')return ['reset',8,15*60];
+  if(path.startsWith('/api/auth/2fa/'))return ['two-factor',10,15*60];
+  if(req.method==='POST'&&path==='/api/account/delete')return ['account-delete',5,15*60];
+  if(path.startsWith('/api/')&&['POST','PUT','PATCH','DELETE'].includes(req.method))return ['mutations',180,60];
+  return null;
+};
+app.use(async(req,res,next)=>{
+  const policy=ratePolicy(req);
+  if(!policy)return next();
+  try{
+    const [scope,limit,windowSeconds]=policy;
+    const forwarded=String(req.ip||req.socket?.remoteAddress||'unknown');
+    const ipDigest=crypto.createHash('sha256').update(forwarded).digest('hex');
+    const bucketKey=scope+':'+ipDigest;
+    const result=await q(
+      'INSERT INTO rate_limit_buckets(bucket_key,hit_count,reset_at) VALUES($1,1,NOW()+($2 * INTERVAL \'1 second\')) ON CONFLICT(bucket_key) DO UPDATE SET hit_count=CASE WHEN rate_limit_buckets.reset_at<=NOW() THEN 1 ELSE rate_limit_buckets.hit_count+1 END,reset_at=CASE WHEN rate_limit_buckets.reset_at<=NOW() THEN NOW()+($2 * INTERVAL \'1 second\') ELSE rate_limit_buckets.reset_at END RETURNING hit_count, GREATEST(1,CEIL(EXTRACT(EPOCH FROM (reset_at-NOW()))))::int AS retry_after',
+      [bucketKey,windowSeconds]
+    );
+    const bucket=result.rows[0];
+    res.setHeader('RateLimit-Limit',String(limit));
+    res.setHeader('RateLimit-Remaining',String(Math.max(0,limit-bucket.hit_count)));
+    res.setHeader('RateLimit-Reset',String(Math.ceil(Date.now()/1000)+bucket.retry_after));
+    if(bucket.hit_count>limit){
+      res.setHeader('Retry-After',String(bucket.retry_after));
+      return fail(res,429,'Muitas tentativas. Aguarde antes de tentar novamente.');
+    }
+    if(Math.random()<0.01)q('DELETE FROM rate_limit_buckets WHERE reset_at<NOW()-INTERVAL \'1 day\'').catch(()=>{});
+    next();
+  }catch(error){
+    console.error('Falha no rate limit:',error);
+    fail(res,503,'Proteção temporariamente indisponível. Tente novamente.');
+  }
+});
 app.use(express.static(path.join(__dirname,'public'),{maxAge:'5m',etag:true}));
 const accounts=async uid=>(await q('SELECT id,handle,name,color,avatar_url,banner_url FROM accounts WHERE user_id=$1 ORDER BY id',[uid])).rows;
 async function makeAccount(uid,h,n,client=pool){h=String(h||'').toLowerCase().replace(/^@/,'');n=String(n||'').trim().slice(0,40);if(!HANDLE.test(h))throw Error('Usuário: 3 a 15 letras, números ou _');if(!n)throw Error('Informe um nome');if((await client.query('SELECT 1 FROM accounts WHERE handle=$1',[h])).rowCount)throw Error('Esse @usuário já existe');return (await client.query('INSERT INTO accounts(user_id,handle,name,color) VALUES($1,$2,$3,$4) RETURNING id',[uid,h,n,COLORS[Math.floor(Math.random()*COLORS.length)]])).rows[0].id}
