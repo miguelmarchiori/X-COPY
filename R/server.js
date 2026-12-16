@@ -108,7 +108,13 @@ if(process.env.R_TOTP_ENCRYPTION_KEY){
     await client.query('UPDATE users SET totp_secret=$1,totp_pending_secret=$2 WHERE id=$3',[row.totp_secret?encryptTotpSecret(row.totp_secret):null,row.totp_pending_secret?encryptTotpSecret(row.totp_pending_secret):null,row.id]);
   }
 }
-const legacySessions=await client.query("SELECT token FROM sessions WHERE token !~ '^sha256:[0-9a-f]{64}}catch(error){await client.query('ROLLBACK');throw error}finally{client.release()}})();
+const legacySessions=await client.query("SELECT token FROM sessions WHERE token !~ '^sha256:[0-9a-f]{64}$'");
+for(const row of legacySessions.rows){
+  const digest='sha256:'+crypto.createHash('sha256').update(row.token).digest('hex');
+  await client.query('UPDATE sessions SET token=$1 WHERE token=$2',[digest,row.token]);
+}
+await client.query('COMMIT');
+}catch(error){await client.query('ROLLBACK');throw error}finally{client.release()}})();
 app.use((req,res,next)=>{
   res.setHeader('X-Content-Type-Options','nosniff');
   res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');
