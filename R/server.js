@@ -1,6 +1,7 @@
 const express=require('express');
 const {Pool}=require('pg');
 const crypto=require('crypto');
+const {createRateLimiter}=require('./rate-limit');
 const path=require('path');
 if(!process.env.DATABASE_URL) console.error('DATABASE_URL ausente');
 const databaseUrl=process.env.DATABASE_URL?new URL(process.env.DATABASE_URL):null;
@@ -139,44 +140,7 @@ app.use((req,res,next)=>{
 });
 app.use(async(req,res,next)=>{try{await init;next()}catch(e){console.error(e);fail(res,503,'Banco de dados indisponível')}});
 app.set('trust proxy',1);
-const ratePolicy=(req)=>{
-  const path=req.path;
-  if(req.method==='POST'&&path==='/api/auth/login')return ['login',10,15*60];
-  if(req.method==='POST'&&path==='/api/auth/register')return ['register',5,60*60];
-  if(req.method==='POST'&&path==='/api/auth/forgot-password')return ['recovery',3,15*60];
-  if(req.method==='POST'&&path==='/api/auth/reset-password')return ['reset',8,15*60];
-  if(path.startsWith('/api/auth/2fa/'))return ['two-factor',10,15*60];
-  if(req.method==='POST'&&path==='/api/account/delete')return ['account-delete',5,15*60];
-  if(path.startsWith('/api/')&&['POST','PUT','PATCH','DELETE'].includes(req.method))return ['mutations',180,60];
-  return null;
-};
-app.use(async(req,res,next)=>{
-  const policy=ratePolicy(req);
-  if(!policy)return next();
-  try{
-    const [scope,limit,windowSeconds]=policy;
-    const forwarded=String(req.ip||req.socket?.remoteAddress||'unknown');
-    const ipDigest=crypto.createHash('sha256').update(forwarded).digest('hex');
-    const bucketKey=scope+':'+ipDigest;
-    const result=await q(
-      'INSERT INTO rate_limit_buckets(bucket_key,hit_count,reset_at) VALUES($1,1,NOW()+($2 * INTERVAL \'1 second\')) ON CONFLICT(bucket_key) DO UPDATE SET hit_count=CASE WHEN rate_limit_buckets.reset_at<=NOW() THEN 1 ELSE rate_limit_buckets.hit_count+1 END,reset_at=CASE WHEN rate_limit_buckets.reset_at<=NOW() THEN NOW()+($2 * INTERVAL \'1 second\') ELSE rate_limit_buckets.reset_at END RETURNING hit_count, GREATEST(1,CEIL(EXTRACT(EPOCH FROM (reset_at-NOW()))))::int AS retry_after',
-      [bucketKey,windowSeconds]
-    );
-    const bucket=result.rows[0];
-    res.setHeader('RateLimit-Limit',String(limit));
-    res.setHeader('RateLimit-Remaining',String(Math.max(0,limit-bucket.hit_count)));
-    res.setHeader('RateLimit-Reset',String(Math.ceil(Date.now()/1000)+bucket.retry_after));
-    if(bucket.hit_count>limit){
-      res.setHeader('Retry-After',String(bucket.retry_after));
-      return fail(res,429,'Muitas tentativas. Aguarde antes de tentar novamente.');
-    }
-    if(Math.random()<0.01)q('DELETE FROM rate_limit_buckets WHERE reset_at<NOW()-INTERVAL \'1 day\'').catch(()=>{});
-    next();
-  }catch(error){
-    console.error('Falha no rate limit:',error);
-    fail(res,503,'Proteção temporariamente indisponível. Tente novamente.');
-  }
-});
+app.use(createRateLimiter(q,fail));
 app.use(express.json({limit:'6mb'}));
 app.use(express.static(path.join(__dirname,'public'),{maxAge:'5m',etag:true}));
 const accounts=async uid=>(await q('SELECT id,handle,name,color,avatar_url,banner_url FROM accounts WHERE user_id=$1 ORDER BY id',[uid])).rows;
