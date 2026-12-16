@@ -16,7 +16,7 @@ At application startup, when this variable is present, legacy plaintext TOTP sec
 
 ## Session tokens
 
-Session cookie values remain random bearer tokens in the browser. The database stores SHA-256 digests prefixed with sha256:. Existing plaintext session rows are migrated when their session is next used; new sessions are stored hashed. Expired sessions continue to be rejected after 30 days.
+Session cookie values remain random bearer tokens in the browser. The database stores SHA-256 digests prefixed with sha256:. Existing plaintext session rows are migrated at application startup; new sessions are stored hashed. Expired sessions continue to be rejected after 30 days.
 
 ## Cross-site request protection
 
