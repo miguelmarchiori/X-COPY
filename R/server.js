@@ -83,11 +83,40 @@ app.use((req,res,next)=>{
   next();
 });
 app.use(express.json({limit:'6mb'}));
+app.use((req,res,next)=>{
+  if(!['POST','PUT','PATCH','DELETE'].includes(req.method))return next();
+  const origin=req.headers.origin;
+  if(!origin)return next();
+  try{
+    const originHost=new URL(origin).host;
+    const allowed=[req.headers.host,req.headers['x-forwarded-host']].filter(Boolean);
+    if(!allowed.includes(originHost))return fail(res,403,'Origem da solicitação não permitida');
+    if(req.headers['sec-fetch-site']==='cross-site')return fail(res,403,'Solicitação entre sites bloqueada');
+    next();
+  }catch{return fail(res,403,'Origem da solicitação inválida');}
+});
 app.use(async(req,res,next)=>{try{await init;next()}catch(e){console.error(e);fail(res,503,'Banco de dados indisponível')}});
 app.use(express.static(path.join(__dirname,'public'),{maxAge:'5m',etag:true}));
 const accounts=async uid=>(await q('SELECT id,handle,name,color,avatar_url,banner_url FROM accounts WHERE user_id=$1 ORDER BY id',[uid])).rows;
 async function makeAccount(uid,h,n,client=pool){h=String(h||'').toLowerCase().replace(/^@/,'');n=String(n||'').trim().slice(0,40);if(!HANDLE.test(h))throw Error('Usuário: 3 a 15 letras, números ou _');if(!n)throw Error('Informe um nome');if((await client.query('SELECT 1 FROM accounts WHERE handle=$1',[h])).rowCount)throw Error('Esse @usuário já existe');return (await client.query('INSERT INTO accounts(user_id,handle,name,color) VALUES($1,$2,$3,$4) RETURNING id',[uid,h,n,COLORS[Math.floor(Math.random()*COLORS.length)]])).rows[0].id}
-async function auth(req,res,next){try{const m=/(?:^|; )sid=([a-f0-9]+)/.exec(req.headers.cookie||'');if(!m)return fail(res,401,'Não autenticado');const row=(await q("SELECT s.token,s.user_id,s.account_id,s.created_at AS session_created_at,a.* FROM sessions s JOIN accounts a ON a.id=s.account_id WHERE s.token=$1 AND s.created_at>NOW()-INTERVAL '30 days'",[m[1]])).rows[0];if(!row)return fail(res,401,'Não autenticado');const {token,user_id,account_id,session_created_at,...account}=row;req.s={token,user_id,account_id,created_at:session_created_at};req.me=account;next()}catch(e){next(e)}}
+const hashSessionToken=token=>'sha256:'+crypto.createHash('sha256').update(String(token)).digest('hex');
+async function auth(req,res,next){
+  try{
+    const m=/(?:^|; )sid=([a-f0-9]{64})/.exec(req.headers.cookie||'');
+    if(!m)return fail(res,401,'Não autenticado');
+    const raw=m[1],hashed=hashSessionToken(raw);
+    const row=(await q("SELECT s.token,s.user_id,s.account_id,s.created_at AS session_created_at,a.* FROM sessions s JOIN accounts a ON a.id=s.account_id WHERE s.token IN ($1,$2) AND s.created_at>NOW()-INTERVAL '30 days'",[hashed,raw])).rows[0];
+    if(!row)return fail(res,401,'Não autenticado');
+    if(row.token===raw){
+      await q('UPDATE sessions SET token=$1 WHERE token=$2',[hashed,raw]);
+      row.token=hashed;
+    }
+    const {token,user_id,account_id,session_created_at,...account}=row;
+    req.s={token,user_id,account_id,created_at:session_created_at};
+    req.me=account;
+    next();
+  }catch(e){next(e)}
+}
 async function posts(me,where='',params=[]){return (await q('SELECT p.id,p.body,p.location,p.is_sensitive,p.video_url,EXISTS(SELECT 1 FROM polls poll WHERE poll.post_id=p.id) AS has_poll,((p.image_url IS NOT NULL) OR COALESCE(array_length(p.image_urls,1),0)>0) AS has_image,COALESCE(array_length(p.image_urls,1),CASE WHEN p.image_url IS NOT NULL THEN 1 ELSE 0 END) AS image_count,p.created_at,a.handle,a.name,a.color,a.avatar_url,(SELECT COUNT(*) FROM likes l WHERE l.post_id=p.id) likes,EXISTS(SELECT 1 FROM likes l WHERE l.post_id=p.id AND l.account_id=$1) liked,(SELECT COUNT(*) FROM comments c WHERE c.post_id=p.id) comments,(SELECT COUNT(*) FROM reposts r WHERE r.post_id=p.id) reposts,EXISTS(SELECT 1 FROM reposts r WHERE r.post_id=p.id AND r.account_id=$1) reposted FROM posts p JOIN accounts a ON a.id=p.account_id '+where+' ORDER BY p.id DESC LIMIT 50',[me,...params])).rows}
 async function profilePosts(accountId,viewerId){return (await q(`WITH page AS (SELECT p.id,p.body,p.location,p.is_sensitive,p.video_url,EXISTS(SELECT 1 FROM polls poll WHERE poll.post_id=p.id) AS has_poll,((p.image_url IS NOT NULL) OR COALESCE(array_length(p.image_urls,1),0)>0) AS has_image,COALESCE(array_length(p.image_urls,1),CASE WHEN p.image_url IS NOT NULL THEN 1 ELSE 0 END) AS image_count,p.created_at,p.account_id FROM posts p WHERE p.account_id=$1 ORDER BY p.id DESC LIMIT 24),lc AS (SELECT l.post_id,COUNT(*)::bigint likes,BOOL_OR(l.account_id=$2) liked FROM likes l JOIN page p ON p.id=l.post_id GROUP BY l.post_id),cc AS (SELECT c.post_id,COUNT(*)::bigint comments FROM comments c JOIN page p ON p.id=c.post_id GROUP BY c.post_id),rc AS (SELECT r.post_id,COUNT(*)::bigint reposts,BOOL_OR(r.account_id=$2) reposted FROM reposts r JOIN page p ON p.id=r.post_id GROUP BY r.post_id) SELECT p.id,p.body,p.has_poll,p.has_image,p.created_at,a.handle,a.name,a.color,a.avatar_url,COALESCE(l.likes,0) likes,COALESCE(l.liked,false) liked,COALESCE(c.comments,0) comments,COALESCE(r.reposts,0) reposts,COALESCE(r.reposted,false) reposted FROM page p JOIN accounts a ON a.id=p.account_id LEFT JOIN lc l ON l.post_id=p.id LEFT JOIN cc c ON c.post_id=p.id LEFT JOIN rc r ON r.post_id=p.id ORDER BY p.id DESC`,[accountId,viewerId])).rows}
 async function notify(recipientId,actorId,type,postId=null,commentId=null){if(!recipientId||String(recipientId)===String(actorId))return;await q('INSERT INTO notifications(recipient_id,actor_id,type,post_id,comment_id) VALUES($1,$2,$3,$4,$5)',[recipientId,actorId,type,postId,commentId])}
@@ -114,7 +143,7 @@ async function profilePostsByHandle(handle,viewerId){
   `,[handle,viewerId])).rows;
 }
 async function info(req){const [u,a]=await Promise.all([q('SELECT email FROM users WHERE id=$1',[req.s.user_id]),accounts(req.s.user_id)]);if(!u.rows[0])throw Error('Conta de acesso não encontrada');const adminEmail=String(process.env.R_ADMIN_EMAIL||'').trim().toLowerCase();return {email:u.rows[0].email,isAdmin:!!adminEmail&&u.rows[0].email.toLowerCase()===adminEmail,accounts:a,active:req.me.id}}
-async function session(res,uid,aid){const t=crypto.randomBytes(32).toString('hex');await q('INSERT INTO sessions(token,user_id,account_id) VALUES($1,$2,$3)',[t,uid,aid]);res.setHeader('Set-Cookie','sid='+t+'; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000'+(process.env.NODE_ENV==='production'?'; Secure':''))}
+async function session(res,uid,aid){const t=crypto.randomBytes(32).toString('hex');await q('INSERT INTO sessions(token,user_id,account_id) VALUES($1,$2,$3)',[hashSessionToken(t),uid,aid]);res.setHeader('Set-Cookie','sid='+t+'; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000'+(process.env.NODE_ENV==='production'?'; Secure':''))}
 app.post('/api/auth/register',async(req,res)=>{const c=await pool.connect();try{const email=String(req.body.email||'').trim().toLowerCase(),pw=String(req.body.password||'');if(!/^\S+@\S+\.\S+$/.test(email))throw Error('E-mail inválido');if(pw.length<8||pw.length>128)throw Error('A senha precisa ter entre 8 e 128 caracteres');await c.query('BEGIN');if((await c.query('SELECT 1 FROM users WHERE email=$1',[email])).rowCount)throw Error('E-mail já cadastrado');const uid=(await c.query('INSERT INTO users(email,pass) VALUES($1,$2) RETURNING id',[email,hash(pw)])).rows[0].id;const aid=await makeAccount(uid,req.body.handle,req.body.name,c);const t=crypto.randomBytes(32).toString('hex');await c.query('INSERT INTO sessions(token,user_id,account_id) VALUES($1,$2,$3)',[t,uid,aid]);await c.query('COMMIT');res.setHeader('Set-Cookie','sid='+t+'; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000'+(process.env.NODE_ENV==='production'?'; Secure':''));res.json({ok:true})}catch(e){await c.query('ROLLBACK').catch(()=>{});fail(res,400,e.message)}finally{c.release()}});
 app.post('/api/auth/login',async(req,res)=>{
   try{
