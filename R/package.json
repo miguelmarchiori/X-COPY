@@ -9,7 +9,8 @@
   },
   "scripts": {
     "start": "node server.js",
-    "check": "node --check server.js && node --check features.js && node --check api/index.js && node --check public/app.js && node --check public/features.js",
+    "check": "node --check server.js && node --check rate-limit.js && node --check features.js && node --check api/index.js && node --check public/app.js && node --check public/features.js",
+    "test": "node --test test/*.test.js",
     "build": "npm run check"
   },
   "dependencies": {

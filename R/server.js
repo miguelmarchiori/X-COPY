@@ -1,6 +1,7 @@
 const express=require('express');
 const {Pool}=require('pg');
 const crypto=require('crypto');
+const {createRateLimiter}=require('./rate-limit');
 const path=require('path');
 if(!process.env.DATABASE_URL) console.error('DATABASE_URL ausente');
 const databaseUrl=process.env.DATABASE_URL?new URL(process.env.DATABASE_URL):null;
@@ -34,21 +35,51 @@ function totpAt(secret,time){
   const binary=((digest[offset]&127)<<24)|(digest[offset+1]<<16)|(digest[offset+2]<<8)|digest[offset+3];
   return String(binary%1000000).padStart(6,'0');
 }
+function totpEncryptionKey(){
+  const configured=String(process.env.R_TOTP_ENCRYPTION_KEY||'').trim();
+  if(!configured)return null;
+  return crypto.createHash('sha256').update(configured).digest();
+}
+function encryptTotpSecret(secret){
+  if(String(secret||'').startsWith('enc:v1:'))return secret;
+  const key=totpEncryptionKey();
+  if(!key)throw Error('R_TOTP_ENCRYPTION_KEY não configurada');
+  const iv=crypto.randomBytes(12),cipher=crypto.createCipheriv('aes-256-gcm',key,iv);
+  const encrypted=Buffer.concat([cipher.update(String(secret),'utf8'),cipher.final()]);
+  return 'enc:v1:'+iv.toString('hex')+':'+cipher.getAuthTag().toString('hex')+':'+encrypted.toString('hex');
+}
+function decryptTotpSecret(value){
+  const stored=String(value||'');
+  if(!stored.startsWith('enc:v1:'))return stored; // compatibilidade temporária com segredos legados
+  const key=totpEncryptionKey();
+  if(!key)throw Error('Configure R_TOTP_ENCRYPTION_KEY para validar a autenticação 2FA');
+  const parts=stored.split(':');
+  if(parts.length!==5)throw Error('Segredo TOTP armazenado inválido');
+  const iv=Buffer.from(parts[2],'hex'),tag=Buffer.from(parts[3],'hex'),data=Buffer.from(parts[4],'hex');
+  const decipher=crypto.createDecipheriv('aes-256-gcm',key,iv);
+  decipher.setAuthTag(tag);
+  return Buffer.concat([decipher.update(data),decipher.final()]).toString('utf8');
+}
 function verifyTotp(secret,code){
-  const value=String(code||'').replace(/\s/g,'');
-  if(!/^\d{6}$/.test(value))return false;
-  const input=Buffer.from(value);
-  for(const window of [-1,0,1]){
-    const expected=Buffer.from(totpAt(secret,Date.now()+window*30000));
-    if(crypto.timingSafeEqual(input,expected))return true;
-  }
-  return false;
+  try{
+    const actual=decryptTotpSecret(secret);
+    const value=String(code||'').replace(/\s/g,'');
+    if(!/^\d{6}$/.test(value))return false;
+    const input=Buffer.from(value);
+    for(const window of [-1,0,1]){
+      const expected=Buffer.from(totpAt(actual,Date.now()+window*30000));
+      if(crypto.timingSafeEqual(input,expected))return true;
+    }
+    return false;
+  }catch{return false}
 }
 
 const init=(async()=>{const client=await pool.connect();try{await client.query('BEGIN');await client.query('SELECT pg_advisory_xact_lock(78451239)');const ddl=[
 'CREATE TABLE IF NOT EXISTS users(id BIGSERIAL PRIMARY KEY,email TEXT UNIQUE NOT NULL,pass TEXT NOT NULL,created_at TIMESTAMPTZ DEFAULT NOW())',
 'CREATE TABLE IF NOT EXISTS password_resets(id BIGSERIAL PRIMARY KEY,user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,token_hash TEXT NOT NULL UNIQUE,expires_at TIMESTAMPTZ NOT NULL,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),used_at TIMESTAMPTZ)',
 'CREATE INDEX IF NOT EXISTS idx_password_resets_user_created ON password_resets(user_id,created_at DESC)',
+'CREATE TABLE IF NOT EXISTS rate_limit_buckets(bucket_key TEXT PRIMARY KEY,hit_count INTEGER NOT NULL,reset_at TIMESTAMPTZ NOT NULL)',
+'CREATE INDEX IF NOT EXISTS idx_rate_limit_reset ON rate_limit_buckets(reset_at)',
 'ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_secret TEXT',
 'ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_pending_secret TEXT',
 'ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_enabled BOOLEAN NOT NULL DEFAULT false',
@@ -73,7 +104,20 @@ const init=(async()=>{const client=await pool.connect();try{await client.query('
 'CREATE TABLE IF NOT EXISTS follows(follower_id BIGINT REFERENCES accounts(id) ON DELETE CASCADE,followed_id BIGINT REFERENCES accounts(id) ON DELETE CASCADE,PRIMARY KEY(follower_id,followed_id))',
 'CREATE TABLE IF NOT EXISTS messages(id BIGSERIAL PRIMARY KEY,from_id BIGINT REFERENCES accounts(id) ON DELETE CASCADE,to_id BIGINT REFERENCES accounts(id) ON DELETE CASCADE,body TEXT NOT NULL,created_at TIMESTAMPTZ DEFAULT NOW())',
 'CREATE INDEX IF NOT EXISTS idx_posts_acc ON posts(account_id)','CREATE INDEX IF NOT EXISTS idx_posts_account_id_desc ON posts(account_id,id DESC)','CREATE INDEX IF NOT EXISTS idx_posts_created_id ON posts(created_at DESC,id DESC)','CREATE INDEX IF NOT EXISTS idx_likes_post ON likes(post_id)','CREATE INDEX IF NOT EXISTS idx_likes_post_account ON likes(post_id,account_id)','CREATE INDEX IF NOT EXISTS idx_comments_post ON comments(post_id,id)','CREATE INDEX IF NOT EXISTS idx_reposts_post ON reposts(post_id)','CREATE INDEX IF NOT EXISTS idx_reposts_created ON reposts(created_at DESC,post_id DESC,account_id DESC)','CREATE INDEX IF NOT EXISTS idx_reposts_post_account ON reposts(post_id,account_id)','CREATE INDEX IF NOT EXISTS idx_bookmarks_post ON bookmarks(post_id)','CREATE INDEX IF NOT EXISTS idx_notifications_recipient ON notifications(recipient_id,id DESC)','CREATE INDEX IF NOT EXISTS idx_notifications_unread ON notifications(recipient_id) WHERE read_at IS NULL','CREATE INDEX IF NOT EXISTS idx_follows_followed ON follows(followed_id)','CREATE INDEX IF NOT EXISTS idx_messages_to ON messages(to_id,id DESC)','CREATE TABLE IF NOT EXISTS polls(id BIGSERIAL PRIMARY KEY,post_id BIGINT NOT NULL UNIQUE REFERENCES posts(id) ON DELETE CASCADE,expires_at TIMESTAMPTZ,created_at TIMESTAMPTZ DEFAULT NOW())','CREATE TABLE IF NOT EXISTS poll_options(id BIGSERIAL PRIMARY KEY,poll_id BIGINT NOT NULL REFERENCES polls(id) ON DELETE CASCADE,label TEXT NOT NULL,position INT NOT NULL,UNIQUE(poll_id,position))','CREATE TABLE IF NOT EXISTS poll_votes(poll_id BIGINT NOT NULL REFERENCES polls(id) ON DELETE CASCADE,account_id BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,option_id BIGINT NOT NULL REFERENCES poll_options(id) ON DELETE CASCADE,created_at TIMESTAMPTZ DEFAULT NOW(),PRIMARY KEY(poll_id,account_id))','CREATE TABLE IF NOT EXISTS drafts(id BIGSERIAL PRIMARY KEY,account_id BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,body TEXT NOT NULL,created_at TIMESTAMPTZ DEFAULT NOW(),updated_at TIMESTAMPTZ DEFAULT NOW())','CREATE TABLE IF NOT EXISTS scheduled_posts(id BIGSERIAL PRIMARY KEY,account_id BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,body TEXT NOT NULL,image_url TEXT,publish_at TIMESTAMPTZ NOT NULL,created_at TIMESTAMPTZ DEFAULT NOW())','CREATE INDEX IF NOT EXISTS idx_scheduled_due ON scheduled_posts(publish_at,id)','CREATE TABLE IF NOT EXISTS pinned_posts(account_id BIGINT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,post_id BIGINT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,created_at TIMESTAMPTZ DEFAULT NOW())','CREATE TABLE IF NOT EXISTS account_relations(account_id BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,target_id BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,kind TEXT NOT NULL CHECK(kind IN (\'block\',\'mute\')),created_at TIMESTAMPTZ DEFAULT NOW(),PRIMARY KEY(account_id,target_id,kind),CHECK(account_id<>target_id))','CREATE INDEX IF NOT EXISTS idx_relations_target ON account_relations(target_id,kind)','CREATE TABLE IF NOT EXISTS user_lists(id BIGSERIAL PRIMARY KEY,owner_id BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,name TEXT NOT NULL,created_at TIMESTAMPTZ DEFAULT NOW())','CREATE TABLE IF NOT EXISTS list_members(list_id BIGINT NOT NULL REFERENCES user_lists(id) ON DELETE CASCADE,account_id BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,created_at TIMESTAMPTZ DEFAULT NOW(),PRIMARY KEY(list_id,account_id))','CREATE TABLE IF NOT EXISTS reports(id BIGSERIAL PRIMARY KEY,reporter_id BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,target_kind TEXT NOT NULL,target_id BIGINT NOT NULL,reason TEXT NOT NULL,status TEXT NOT NULL DEFAULT \'open\',created_at TIMESTAMPTZ DEFAULT NOW(),UNIQUE(reporter_id,target_kind,target_id,reason))','CREATE TABLE IF NOT EXISTS account_settings(account_id BIGINT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,is_private BOOLEAN NOT NULL DEFAULT false,theme TEXT NOT NULL DEFAULT \'dark\',font TEXT NOT NULL DEFAULT \'default\',show_sensitive BOOLEAN NOT NULL DEFAULT false)','ALTER TABLE accounts ADD COLUMN IF NOT EXISTS location TEXT',"ALTER TABLE posts ADD COLUMN IF NOT EXISTS image_urls TEXT[] NOT NULL DEFAULT '{}'",'ALTER TABLE posts ADD COLUMN IF NOT EXISTS location TEXT','ALTER TABLE posts ADD COLUMN IF NOT EXISTS is_sensitive BOOLEAN NOT NULL DEFAULT false','ALTER TABLE posts ADD COLUMN IF NOT EXISTS video_url TEXT','ALTER TABLE accounts ADD COLUMN IF NOT EXISTS website TEXT','ALTER TABLE accounts ADD COLUMN IF NOT EXISTS birth_date DATE','ALTER TABLE accounts ADD COLUMN IF NOT EXISTS profile_theme TEXT','ALTER TABLE accounts ADD COLUMN IF NOT EXISTS verified BOOLEAN NOT NULL DEFAULT false','CREATE TABLE IF NOT EXISTS profile_history(id BIGSERIAL PRIMARY KEY,account_id BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,field TEXT NOT NULL,old_value TEXT,new_value TEXT,created_at TIMESTAMPTZ DEFAULT NOW())','CREATE INDEX IF NOT EXISTS idx_profile_history_account ON profile_history(account_id,created_at DESC)','CREATE TABLE IF NOT EXISTS follow_requests(id BIGSERIAL PRIMARY KEY,requester_id BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,target_id BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,status TEXT NOT NULL DEFAULT \'pending\' CHECK(status IN (\'pending\',\'accepted\',\'rejected\')),created_at TIMESTAMPTZ DEFAULT NOW(),updated_at TIMESTAMPTZ DEFAULT NOW(),UNIQUE(requester_id,target_id),CHECK(requester_id<>target_id))','CREATE INDEX IF NOT EXISTS idx_follow_requests_target ON follow_requests(target_id,status,created_at DESC)','ALTER TABLE messages ADD COLUMN IF NOT EXISTS read_at TIMESTAMPTZ','ALTER TABLE messages ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ','ALTER TABLE messages ADD COLUMN IF NOT EXISTS reply_to_id BIGINT REFERENCES messages(id) ON DELETE SET NULL','ALTER TABLE messages ADD COLUMN IF NOT EXISTS attachment_url TEXT','ALTER TABLE messages ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()','CREATE INDEX IF NOT EXISTS idx_messages_from_to_updated ON messages(from_id,to_id,updated_at,id)','CREATE INDEX IF NOT EXISTS idx_messages_to_from_updated ON messages(to_id,from_id,updated_at,id)','ALTER TABLE accounts ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMPTZ','CREATE TABLE IF NOT EXISTS message_reactions(message_id BIGINT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,account_id BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,emoji TEXT NOT NULL CHECK(emoji IN (\'👍\',\'❤️\',\'😂\',\'😮\',\'😢\',\'🔥\')),created_at TIMESTAMPTZ DEFAULT NOW(),PRIMARY KEY(message_id,account_id))','CREATE TABLE IF NOT EXISTS muted_conversations(account_id BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,other_account_id BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,created_at TIMESTAMPTZ DEFAULT NOW(),PRIMARY KEY(account_id,other_account_id),CHECK(account_id<>other_account_id))','CREATE TABLE IF NOT EXISTS group_conversations(id BIGSERIAL PRIMARY KEY,name TEXT NOT NULL,owner_id BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,created_at TIMESTAMPTZ DEFAULT NOW())','CREATE TABLE IF NOT EXISTS communities(id BIGSERIAL PRIMARY KEY,name TEXT NOT NULL,slug TEXT NOT NULL UNIQUE,description TEXT NOT NULL DEFAULT \'\',owner_id BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,created_at TIMESTAMPTZ DEFAULT NOW())','CREATE TABLE IF NOT EXISTS community_members(community_id BIGINT NOT NULL REFERENCES communities(id) ON DELETE CASCADE,account_id BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,role TEXT NOT NULL DEFAULT \'member\' CHECK(role IN (\'owner\',\'member\')),joined_at TIMESTAMPTZ DEFAULT NOW(),PRIMARY KEY(community_id,account_id))','CREATE TABLE IF NOT EXISTS community_posts(community_id BIGINT NOT NULL REFERENCES communities(id) ON DELETE CASCADE,post_id BIGINT NOT NULL UNIQUE REFERENCES posts(id) ON DELETE CASCADE,created_at TIMESTAMPTZ DEFAULT NOW(),PRIMARY KEY(community_id,post_id))','CREATE TABLE IF NOT EXISTS group_members(group_id BIGINT NOT NULL REFERENCES group_conversations(id) ON DELETE CASCADE,account_id BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,role TEXT NOT NULL DEFAULT \'member\' CHECK(role IN (\'owner\',\'member\')),joined_at TIMESTAMPTZ DEFAULT NOW(),last_read_at TIMESTAMPTZ,PRIMARY KEY(group_id,account_id))','CREATE TABLE IF NOT EXISTS group_messages(id BIGSERIAL PRIMARY KEY,group_id BIGINT NOT NULL REFERENCES group_conversations(id) ON DELETE CASCADE,sender_id BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,body TEXT NOT NULL DEFAULT \'\',attachment_url TEXT,created_at TIMESTAMPTZ DEFAULT NOW(),deleted_at TIMESTAMPTZ,reply_to_id BIGINT REFERENCES group_messages(id) ON DELETE SET NULL)','ALTER TABLE group_messages ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()','CREATE INDEX IF NOT EXISTS idx_group_members_account_group ON group_members(account_id,group_id)','CREATE INDEX IF NOT EXISTS idx_group_messages_unread ON group_messages(group_id,created_at)','CREATE INDEX IF NOT EXISTS idx_group_messages_updated ON group_messages(group_id,updated_at,id)','CREATE TABLE IF NOT EXISTS group_message_reactions(message_id BIGINT NOT NULL REFERENCES group_messages(id) ON DELETE CASCADE,account_id BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,emoji TEXT NOT NULL,created_at TIMESTAMPTZ DEFAULT NOW(),PRIMARY KEY(message_id,account_id))','CREATE INDEX IF NOT EXISTS idx_group_messages_page ON group_messages(group_id,id DESC)','CREATE INDEX IF NOT EXISTS idx_msg ON messages(from_id,to_id)','CREATE INDEX IF NOT EXISTS idx_messages_from_to_id_desc ON messages(from_id,to_id,id DESC)','CREATE INDEX IF NOT EXISTS idx_messages_to_from_id_desc ON messages(to_id,from_id,id DESC)','CREATE INDEX IF NOT EXISTS idx_messages_unread_to_from ON messages(to_id,from_id,id) WHERE read_at IS NULL'
-];await client.query(ddl.join(';'));await client.query('COMMIT')}catch(error){await client.query('ROLLBACK');throw error}finally{client.release()}})();
+];await client.query(ddl.join(';'));
+if(process.env.R_TOTP_ENCRYPTION_KEY){
+  const legacy=await client.query("SELECT id,totp_secret,totp_pending_secret FROM users WHERE (totp_secret IS NOT NULL AND totp_secret NOT LIKE 'enc:v1:%') OR (totp_pending_secret IS NOT NULL AND totp_pending_secret NOT LIKE 'enc:v1:%')");
+  for(const row of legacy.rows){
+    await client.query('UPDATE users SET totp_secret=$1,totp_pending_secret=$2 WHERE id=$3',[row.totp_secret?encryptTotpSecret(row.totp_secret):null,row.totp_pending_secret?encryptTotpSecret(row.totp_pending_secret):null,row.id]);
+  }
+}
+const legacySessions=await client.query("SELECT token FROM sessions WHERE token !~ '^sha256:[0-9a-f]{64}$'");
+for(const row of legacySessions.rows){
+  const digest='sha256:'+crypto.createHash('sha256').update(row.token).digest('hex');
+  await client.query('UPDATE sessions SET token=$1 WHERE token=$2',[digest,row.token]);
+}
+await client.query('COMMIT');
+}catch(error){await client.query('ROLLBACK');throw error}finally{client.release()}})();
 app.use((req,res,next)=>{
   res.setHeader('X-Content-Type-Options','nosniff');
   res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');
@@ -82,12 +126,43 @@ app.use((req,res,next)=>{
   res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-src https://www.youtube.com https://player.vimeo.com; frame-ancestors 'none'");
   next();
 });
-app.use(express.json({limit:'6mb'}));
+app.use((req,res,next)=>{
+  if(!['POST','PUT','PATCH','DELETE'].includes(req.method))return next();
+  if(req.headers['sec-fetch-site']==='cross-site')return fail(res,403,'Solicitação entre sites bloqueada');
+  const origin=req.headers.origin;
+  if(!origin)return next();
+  try{
+    const originHost=new URL(origin).host;
+    const allowed=[req.headers.host,req.headers['x-forwarded-host']].filter(Boolean);
+    if(!allowed.includes(originHost))return fail(res,403,'Origem da solicitação não permitida');
+    next();
+  }catch{return fail(res,403,'Origem da solicitação inválida');}
+});
 app.use(async(req,res,next)=>{try{await init;next()}catch(e){console.error(e);fail(res,503,'Banco de dados indisponível')}});
+app.set('trust proxy',1);
+app.use(createRateLimiter(q,fail));
+app.use(express.json({limit:'6mb'}));
 app.use(express.static(path.join(__dirname,'public'),{maxAge:'5m',etag:true}));
 const accounts=async uid=>(await q('SELECT id,handle,name,color,avatar_url,banner_url FROM accounts WHERE user_id=$1 ORDER BY id',[uid])).rows;
 async function makeAccount(uid,h,n,client=pool){h=String(h||'').toLowerCase().replace(/^@/,'');n=String(n||'').trim().slice(0,40);if(!HANDLE.test(h))throw Error('Usuário: 3 a 15 letras, números ou _');if(!n)throw Error('Informe um nome');if((await client.query('SELECT 1 FROM accounts WHERE handle=$1',[h])).rowCount)throw Error('Esse @usuário já existe');return (await client.query('INSERT INTO accounts(user_id,handle,name,color) VALUES($1,$2,$3,$4) RETURNING id',[uid,h,n,COLORS[Math.floor(Math.random()*COLORS.length)]])).rows[0].id}
-async function auth(req,res,next){try{const m=/(?:^|; )sid=([a-f0-9]+)/.exec(req.headers.cookie||'');if(!m)return fail(res,401,'Não autenticado');const row=(await q("SELECT s.token,s.user_id,s.account_id,s.created_at AS session_created_at,a.* FROM sessions s JOIN accounts a ON a.id=s.account_id WHERE s.token=$1 AND s.created_at>NOW()-INTERVAL '30 days'",[m[1]])).rows[0];if(!row)return fail(res,401,'Não autenticado');const {token,user_id,account_id,session_created_at,...account}=row;req.s={token,user_id,account_id,created_at:session_created_at};req.me=account;next()}catch(e){next(e)}}
+const hashSessionToken=token=>'sha256:'+crypto.createHash('sha256').update(String(token)).digest('hex');
+async function auth(req,res,next){
+  try{
+    const m=/(?:^|; )sid=([a-f0-9]{64})/.exec(req.headers.cookie||'');
+    if(!m)return fail(res,401,'Não autenticado');
+    const raw=m[1],hashed=hashSessionToken(raw);
+    const row=(await q("SELECT s.token,s.user_id,s.account_id,s.created_at AS session_created_at,a.* FROM sessions s JOIN accounts a ON a.id=s.account_id WHERE s.token IN ($1,$2) AND s.created_at>NOW()-INTERVAL '30 days'",[hashed,raw])).rows[0];
+    if(!row)return fail(res,401,'Não autenticado');
+    if(row.token===raw){
+      await q('UPDATE sessions SET token=$1 WHERE token=$2',[hashed,raw]);
+      row.token=hashed;
+    }
+    const {token,user_id,account_id,session_created_at,...account}=row;
+    req.s={token,user_id,account_id,created_at:session_created_at};
+    req.me=account;
+    next();
+  }catch(e){next(e)}
+}
 async function posts(me,where='',params=[]){return (await q('SELECT p.id,p.body,p.location,p.is_sensitive,p.video_url,EXISTS(SELECT 1 FROM polls poll WHERE poll.post_id=p.id) AS has_poll,((p.image_url IS NOT NULL) OR COALESCE(array_length(p.image_urls,1),0)>0) AS has_image,COALESCE(array_length(p.image_urls,1),CASE WHEN p.image_url IS NOT NULL THEN 1 ELSE 0 END) AS image_count,p.created_at,a.handle,a.name,a.color,a.avatar_url,(SELECT COUNT(*) FROM likes l WHERE l.post_id=p.id) likes,EXISTS(SELECT 1 FROM likes l WHERE l.post_id=p.id AND l.account_id=$1) liked,(SELECT COUNT(*) FROM comments c WHERE c.post_id=p.id) comments,(SELECT COUNT(*) FROM reposts r WHERE r.post_id=p.id) reposts,EXISTS(SELECT 1 FROM reposts r WHERE r.post_id=p.id AND r.account_id=$1) reposted FROM posts p JOIN accounts a ON a.id=p.account_id '+where+' ORDER BY p.id DESC LIMIT 50',[me,...params])).rows}
 async function profilePosts(accountId,viewerId){return (await q(`WITH page AS (SELECT p.id,p.body,p.location,p.is_sensitive,p.video_url,EXISTS(SELECT 1 FROM polls poll WHERE poll.post_id=p.id) AS has_poll,((p.image_url IS NOT NULL) OR COALESCE(array_length(p.image_urls,1),0)>0) AS has_image,COALESCE(array_length(p.image_urls,1),CASE WHEN p.image_url IS NOT NULL THEN 1 ELSE 0 END) AS image_count,p.created_at,p.account_id FROM posts p WHERE p.account_id=$1 ORDER BY p.id DESC LIMIT 24),lc AS (SELECT l.post_id,COUNT(*)::bigint likes,BOOL_OR(l.account_id=$2) liked FROM likes l JOIN page p ON p.id=l.post_id GROUP BY l.post_id),cc AS (SELECT c.post_id,COUNT(*)::bigint comments FROM comments c JOIN page p ON p.id=c.post_id GROUP BY c.post_id),rc AS (SELECT r.post_id,COUNT(*)::bigint reposts,BOOL_OR(r.account_id=$2) reposted FROM reposts r JOIN page p ON p.id=r.post_id GROUP BY r.post_id) SELECT p.id,p.body,p.has_poll,p.has_image,p.created_at,a.handle,a.name,a.color,a.avatar_url,COALESCE(l.likes,0) likes,COALESCE(l.liked,false) liked,COALESCE(c.comments,0) comments,COALESCE(r.reposts,0) reposts,COALESCE(r.reposted,false) reposted FROM page p JOIN accounts a ON a.id=p.account_id LEFT JOIN lc l ON l.post_id=p.id LEFT JOIN cc c ON c.post_id=p.id LEFT JOIN rc r ON r.post_id=p.id ORDER BY p.id DESC`,[accountId,viewerId])).rows}
 async function notify(recipientId,actorId,type,postId=null,commentId=null){if(!recipientId||String(recipientId)===String(actorId))return;await q('INSERT INTO notifications(recipient_id,actor_id,type,post_id,comment_id) VALUES($1,$2,$3,$4,$5)',[recipientId,actorId,type,postId,commentId])}
@@ -114,8 +189,8 @@ async function profilePostsByHandle(handle,viewerId){
   `,[handle,viewerId])).rows;
 }
 async function info(req){const [u,a]=await Promise.all([q('SELECT email FROM users WHERE id=$1',[req.s.user_id]),accounts(req.s.user_id)]);if(!u.rows[0])throw Error('Conta de acesso não encontrada');const adminEmail=String(process.env.R_ADMIN_EMAIL||'').trim().toLowerCase();return {email:u.rows[0].email,isAdmin:!!adminEmail&&u.rows[0].email.toLowerCase()===adminEmail,accounts:a,active:req.me.id}}
-async function session(res,uid,aid){const t=crypto.randomBytes(32).toString('hex');await q('INSERT INTO sessions(token,user_id,account_id) VALUES($1,$2,$3)',[t,uid,aid]);res.setHeader('Set-Cookie','sid='+t+'; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000'+(process.env.NODE_ENV==='production'?'; Secure':''))}
-app.post('/api/auth/register',async(req,res)=>{const c=await pool.connect();try{const email=String(req.body.email||'').trim().toLowerCase(),pw=String(req.body.password||'');if(!/^\S+@\S+\.\S+$/.test(email))throw Error('E-mail inválido');if(pw.length<8||pw.length>128)throw Error('A senha precisa ter entre 8 e 128 caracteres');await c.query('BEGIN');if((await c.query('SELECT 1 FROM users WHERE email=$1',[email])).rowCount)throw Error('E-mail já cadastrado');const uid=(await c.query('INSERT INTO users(email,pass) VALUES($1,$2) RETURNING id',[email,hash(pw)])).rows[0].id;const aid=await makeAccount(uid,req.body.handle,req.body.name,c);const t=crypto.randomBytes(32).toString('hex');await c.query('INSERT INTO sessions(token,user_id,account_id) VALUES($1,$2,$3)',[t,uid,aid]);await c.query('COMMIT');res.setHeader('Set-Cookie','sid='+t+'; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000'+(process.env.NODE_ENV==='production'?'; Secure':''));res.json({ok:true})}catch(e){await c.query('ROLLBACK').catch(()=>{});fail(res,400,e.message)}finally{c.release()}});
+async function session(res,uid,aid){const t=crypto.randomBytes(32).toString('hex');await q('INSERT INTO sessions(token,user_id,account_id) VALUES($1,$2,$3)',[hashSessionToken(t),uid,aid]);res.setHeader('Set-Cookie','sid='+t+'; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000'+(process.env.NODE_ENV==='production'?'; Secure':''))}
+app.post('/api/auth/register',async(req,res)=>{const c=await pool.connect();try{const email=String(req.body.email||'').trim().toLowerCase(),pw=String(req.body.password||'');if(!/^\S+@\S+\.\S+$/.test(email))throw Error('E-mail inválido');if(pw.length<8||pw.length>128)throw Error('A senha precisa ter entre 8 e 128 caracteres');await c.query('BEGIN');if((await c.query('SELECT 1 FROM users WHERE email=$1',[email])).rowCount)throw Error('E-mail já cadastrado');const uid=(await c.query('INSERT INTO users(email,pass) VALUES($1,$2) RETURNING id',[email,hash(pw)])).rows[0].id;const aid=await makeAccount(uid,req.body.handle,req.body.name,c);const t=crypto.randomBytes(32).toString('hex');await c.query('INSERT INTO sessions(token,user_id,account_id) VALUES($1,$2,$3)',[hashSessionToken(t),uid,aid]);await c.query('COMMIT');res.setHeader('Set-Cookie','sid='+t+'; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000'+(process.env.NODE_ENV==='production'?'; Secure':''));res.json({ok:true})}catch(e){await c.query('ROLLBACK').catch(()=>{});fail(res,400,e.message)}finally{c.release()}});
 app.post('/api/auth/login',async(req,res)=>{
   try{
     const u=(await q('SELECT * FROM users WHERE email=$1',[String(req.body.email||'').trim().toLowerCase()])).rows[0];
@@ -205,11 +280,12 @@ app.get('/api/auth/2fa/status',auth,async(req,res)=>{
   res.set('Cache-Control','private, no-store');res.json({enabled:!!user?.totp_enabled});
 });
 app.post('/api/auth/2fa/setup',auth,async(req,res)=>{
+  if(!totpEncryptionKey())return fail(res,503,'A equipe precisa configurar R_TOTP_ENCRYPTION_KEY antes de ativar o 2FA.');
   const user=(await q('SELECT email,totp_enabled FROM users WHERE id=$1',[req.s.user_id])).rows[0];
   if(!user)return fail(res,404,'Conta não encontrada');
   if(user.totp_enabled)return fail(res,409,'A autenticação em duas etapas já está ativada');
   const secret=base32Encode(crypto.randomBytes(20));
-  await q('UPDATE users SET totp_pending_secret=$1 WHERE id=$2',[secret,req.s.user_id]);
+  await q('UPDATE users SET totp_pending_secret=$1 WHERE id=$2',[encryptTotpSecret(secret),req.s.user_id]);
   const label=encodeURIComponent('R:'+user.email);
   const uri='otpauth://totp/'+label+'?secret='+secret+'&issuer=R&algorithm=SHA1&digits=6&period=30';
   res.set('Cache-Control','no-store');res.json({secret,otpauth_url:uri});
@@ -231,6 +307,27 @@ app.post('/api/auth/2fa/disable',auth,async(req,res)=>{
 });
 app.patch('/api/auth/password',auth,async(req,res)=>{const current=String(req.body.currentPassword||''),next=String(req.body.newPassword||''),confirm=String(req.body.confirmPassword||'');if(next.length<8||next.length>128)return fail(res,400,'A nova senha precisa ter entre 8 e 128 caracteres');if(next!==confirm)return fail(res,400,'A confirmação da nova senha não confere');const user=(await q('SELECT pass FROM users WHERE id=$1',[req.s.user_id])).rows[0];if(!user||!check(current,user.pass))return fail(res,401,'A senha atual está incorreta');if(current===next)return fail(res,400,'Escolha uma senha diferente da atual');await q('UPDATE users SET pass=$1 WHERE id=$2',[hash(next),req.s.user_id]);await q('DELETE FROM sessions WHERE user_id=$1 AND token<>$2',[req.s.user_id,req.s.token]);res.json({ok:true})});
 app.post('/api/auth/logout',auth,async(req,res)=>{await q('DELETE FROM sessions WHERE token=$1',[req.s.token]);res.setHeader('Set-Cookie','sid=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0'+(process.env.NODE_ENV==='production'?'; Secure':''));res.json({ok:true})});
+app.post('/api/account/delete',auth,async(req,res)=>{
+  const password=String(req.body.password||'');
+  if(!password||password.length>128)return fail(res,400,'Confirme sua senha para excluir a conta');
+  const user=(await q('SELECT pass,totp_secret,totp_enabled FROM users WHERE id=$1',[req.s.user_id])).rows[0];
+  if(!user||!check(password,user.pass))return fail(res,401,'Senha incorreta');
+  if(user.totp_enabled&&!verifyTotp(user.totp_secret,req.body.totp_code))return fail(res,401,'Código de autenticação inválido');
+  const client=await pool.connect();
+  try{
+    await client.query('BEGIN');
+    const removed=await client.query('DELETE FROM users WHERE id=$1 RETURNING id',[req.s.user_id]);
+    if(!removed.rowCount){await client.query('ROLLBACK');return fail(res,404,'Conta não encontrada');}
+    await client.query('COMMIT');
+    res.setHeader('Set-Cookie','sid=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0'+(process.env.NODE_ENV==='production'?'; Secure':''));
+    res.set('Cache-Control','no-store');
+    res.json({ok:true,message:'Conta e dados associados excluídos.'});
+  }catch(e){
+    await client.query('ROLLBACK').catch(()=>{});
+    console.error('Falha ao excluir conta:',e);
+    fail(res,500,'Não foi possível excluir a conta. Tente novamente.');
+  }finally{client.release();}
+});
 app.get('/api/health',async(req,res)=>{await q('SELECT 1');res.json({ok:true,database:'connected'})});
 app.get('/api/me',auth,async(req,res)=>res.json(await info(req)));
 app.post('/api/accounts',auth,async(req,res)=>{try{if((await accounts(req.s.user_id)).length>=MAX)throw Error('Limite de 5 contas');const id=await makeAccount(req.s.user_id,req.body.handle,req.body.name);await q('UPDATE sessions SET account_id=$1 WHERE token=$2',[id,req.s.token]);req.me.id=id;res.json(await info(req))}catch(e){fail(res,400,e.message)}});

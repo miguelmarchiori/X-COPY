@@ -295,8 +295,10 @@ module.exports = (app, auth, q, fail, posts) => {
   app.get('/api/features/profile-history/:handle',auth,async(req,res)=>{
     const h=handle(req.params.handle);
     if(!validHandle(h))return fail(res,400,'Perfil inválido');
-    const account=(await q('SELECT id FROM accounts WHERE handle=$1',[h])).rows[0];
+    const account=(await q('SELECT id,user_id FROM accounts WHERE handle=$1',[h])).rows[0];
     if(!account)return fail(res,404,'Perfil não encontrado');
+    // Histórico pode conter dados pessoais removidos do perfil; somente o titular e a equipe administrativa podem consultá-lo.
+    if(String(account.user_id)!==String(req.s.user_id)&&!admin(req.me.handle))return fail(res,403,'Histórico disponível apenas ao titular da conta');
     const rows=await q("SELECT field,old_value,new_value,created_at FROM profile_history WHERE account_id=$1 AND field<>'verified' ORDER BY created_at DESC LIMIT 30",[account.id]);
     res.set('Cache-Control','private, no-store');
     res.json({items:rows.rows});
@@ -324,18 +326,46 @@ module.exports = (app, auth, q, fail, posts) => {
 
   app.get('/api/features/export',auth,async(req,res)=>{
     const uid=req.s.user_id;
-    const [accounts,posts,follows,likes,comments,bookmarks,messages,drafts,scheduled]=await Promise.all([
-      q('SELECT id,handle,name,bio,color,avatar_url,banner_url,created_at FROM accounts WHERE user_id=$1 ORDER BY id',[uid]),
-      q('SELECT p.id,p.account_id,p.body,p.created_at FROM posts p JOIN accounts a ON a.id=p.account_id WHERE a.user_id=$1 ORDER BY p.id',[uid]),
-      q('SELECT f.follower_id,f.followed_id FROM follows f JOIN accounts a ON a.id=f.follower_id WHERE a.user_id=$1 OR f.followed_id IN (SELECT id FROM accounts WHERE user_id=$1)',[uid]),
-      q('SELECT l.account_id,l.post_id FROM likes l JOIN accounts a ON a.id=l.account_id WHERE a.user_id=$1',[uid]),
-      q('SELECT c.id,c.account_id,c.post_id,c.body,c.created_at FROM comments c JOIN accounts a ON a.id=c.account_id WHERE a.user_id=$1',[uid]),
-      q('SELECT b.account_id,b.post_id,b.created_at FROM bookmarks b JOIN accounts a ON a.id=b.account_id WHERE a.user_id=$1',[uid]),
-      q('SELECT m.from_id,m.to_id,m.body,m.created_at FROM messages m WHERE m.from_id IN (SELECT id FROM accounts WHERE user_id=$1) OR m.to_id IN (SELECT id FROM accounts WHERE user_id=$1) ORDER BY m.id',[uid]),
-      q('SELECT d.account_id,d.body,d.created_at FROM drafts d JOIN accounts a ON a.id=d.account_id WHERE a.user_id=$1',[uid]),
-      q('SELECT s.account_id,s.body,s.publish_at,s.created_at FROM scheduled_posts s JOIN accounts a ON a.id=s.account_id WHERE a.user_id=$1',[uid])
-    ]);
-    res.setHeader('Content-Disposition','attachment; filename="r-dados-pessoais.json"');res.setHeader('Cache-Control','private, no-store');
-    res.json({exported_at:new Date().toISOString(),accounts:accounts.rows,posts:posts.rows,follows:follows.rows,likes:likes.rows,comments:comments.rows,bookmarks:bookmarks.rows,messages:messages.rows,drafts:drafts.rows,scheduled_posts:scheduled.rows});
+    const owned='(SELECT id FROM accounts WHERE user_id=$1)';
+    const queries={
+      user: q('SELECT email,created_at FROM users WHERE id=$1',[uid]),
+      accounts: q('SELECT id,handle,name,bio,color,avatar_url,banner_url,location,website,birth_date,profile_theme,created_at FROM accounts WHERE user_id=$1 ORDER BY id',[uid]),
+      account_settings: q('SELECT * FROM account_settings WHERE account_id IN '+owned,[uid]),
+      profile_history: q('SELECT account_id,field,old_value,new_value,created_at FROM profile_history WHERE account_id IN '+owned+' ORDER BY created_at',[uid]),
+      posts: q('SELECT p.id,p.account_id,p.body,p.image_url,p.image_urls,p.video_url,p.location,p.is_sensitive,p.created_at FROM posts p WHERE p.account_id IN '+owned+' ORDER BY p.id',[uid]),
+      follows: q('SELECT f.follower_id,f.followed_id FROM follows f WHERE f.follower_id IN '+owned+' OR f.followed_id IN '+owned,[uid]),
+      follow_requests: q('SELECT * FROM follow_requests WHERE requester_id IN '+owned+' OR target_id IN '+owned+' ORDER BY created_at',[uid]),
+      likes: q('SELECT * FROM likes WHERE account_id IN '+owned,[uid]),
+      reposts: q('SELECT * FROM reposts WHERE account_id IN '+owned,[uid]),
+      comments: q('SELECT c.id,c.account_id,c.post_id,c.parent_comment_id,c.body,c.created_at FROM comments c WHERE c.account_id IN '+owned+' ORDER BY c.id',[uid]),
+      comment_likes: q('SELECT * FROM comment_likes WHERE account_id IN '+owned,[uid]),
+      comment_reposts: q('SELECT * FROM comment_reposts WHERE account_id IN '+owned,[uid]),
+      bookmarks: q('SELECT * FROM bookmarks WHERE account_id IN '+owned+' ORDER BY created_at',[uid]),
+      notifications: q('SELECT * FROM notifications WHERE recipient_id IN '+owned+' OR actor_id IN '+owned+' ORDER BY id',[uid]),
+      messages: q('SELECT id,from_id,to_id,body,created_at,read_at,deleted_at,reply_to_id,attachment_url,updated_at FROM messages WHERE from_id IN '+owned+' OR to_id IN '+owned+' ORDER BY id',[uid]),
+      message_reactions: q('SELECT * FROM message_reactions WHERE account_id IN '+owned+' OR message_id IN (SELECT id FROM messages WHERE from_id IN '+owned+' OR to_id IN '+owned+')',[uid]),
+      drafts: q('SELECT * FROM drafts WHERE account_id IN '+owned+' ORDER BY updated_at',[uid]),
+      scheduled_posts: q('SELECT * FROM scheduled_posts WHERE account_id IN '+owned+' ORDER BY publish_at',[uid]),
+      pinned_posts: q('SELECT * FROM pinned_posts WHERE account_id IN '+owned,[uid]),
+      account_relations: q('SELECT * FROM account_relations WHERE account_id IN '+owned+' OR target_id IN '+owned,[uid]),
+      muted_conversations: q('SELECT * FROM muted_conversations WHERE account_id IN '+owned+' OR other_account_id IN '+owned,[uid]),
+      lists: q('SELECT * FROM user_lists WHERE owner_id IN '+owned+' OR id IN (SELECT list_id FROM list_members WHERE account_id IN '+owned+') ORDER BY id',[uid]),
+      list_members: q('SELECT lm.* FROM list_members lm WHERE lm.account_id IN '+owned,[uid]),
+      reports: q("SELECT * FROM reports WHERE reporter_id IN "+owned+" OR (target_kind='account' AND target_id IN "+owned+") OR (target_kind='post' AND target_id IN (SELECT id FROM posts WHERE account_id IN "+owned+")) OR (target_kind='comment' AND target_id IN (SELECT id FROM comments WHERE account_id IN "+owned+"))",[uid]),
+      poll_votes: q('SELECT * FROM poll_votes WHERE account_id IN '+owned,[uid]),
+      polls: q('SELECT poll.* FROM polls poll JOIN posts p ON p.id=poll.post_id WHERE p.account_id IN '+owned+' ORDER BY poll.id',[uid]),
+      poll_options: q('SELECT po.* FROM poll_options po JOIN polls poll ON poll.id=po.poll_id JOIN posts p ON p.id=poll.post_id WHERE p.account_id IN '+owned+' ORDER BY po.poll_id,po.position',[uid]),
+      groups: q('SELECT DISTINCT g.* FROM group_conversations g LEFT JOIN group_members gm ON gm.group_id=g.id WHERE gm.account_id IN '+owned+' OR g.owner_id IN '+owned,[uid]),
+      group_memberships: q('SELECT * FROM group_members WHERE account_id IN '+owned,[uid]),
+      group_messages: q('SELECT gm.* FROM group_messages gm WHERE gm.sender_id IN '+owned+' OR gm.group_id IN (SELECT group_id FROM group_members WHERE account_id IN '+owned+') OR gm.group_id IN (SELECT id FROM group_conversations WHERE owner_id IN '+owned+') ORDER BY gm.id',[uid]),
+      group_message_reactions: q('SELECT * FROM group_message_reactions WHERE account_id IN '+owned+' OR message_id IN (SELECT id FROM group_messages WHERE sender_id IN '+owned+')',[uid]),
+      communities: q('SELECT * FROM communities WHERE owner_id IN '+owned+' OR id IN (SELECT community_id FROM community_members WHERE account_id IN '+owned+') ORDER BY id',[uid]),
+      community_memberships: q('SELECT * FROM community_members WHERE account_id IN '+owned,[uid]),
+      community_posts: q('SELECT cp.* FROM community_posts cp WHERE cp.post_id IN (SELECT p.id FROM posts p WHERE p.account_id IN '+owned+')',[uid])
+    };
+    const entries=await Promise.all(Object.entries(queries).map(async([key,promise])=>[key,(await promise).rows]));
+    res.setHeader('Content-Disposition','attachment; filename="r-dados-pessoais.json"');
+    res.setHeader('Cache-Control','private, no-store');
+    res.json({exported_at:new Date().toISOString(),format_version:2,data:Object.fromEntries(entries)});
   });
 };

@@ -16,6 +16,22 @@ permissions:
 jobs:
   syntax:
     runs-on: ubuntu-latest
+    env:
+      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/r_test
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: r_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d r_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     defaults:
       run:
         working-directory: R
@@ -30,3 +46,5 @@ jobs:
         run: npm install --no-package-lock --no-audit --no-fund
       - name: Check JavaScript syntax
         run: npm run check
+      - name: Run unit tests
+        run: npm test

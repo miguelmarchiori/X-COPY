@@ -192,6 +192,7 @@ function shell() {
           <hr>
           <button role="menuitem" data-act="newacc">${ic('plus')} Adicionar outra conta</button>
           <button role="menuitem" data-act="password">Alterar senha</button>
+          <button role="menuitem" data-act="delete-account" class="danger">Excluir conta e dados</button>
           ${me.isAdmin ? '<button role="menuitem" data-act="admin-reset">Redefinir senha de usuário</button>' : ''}
           <button role="menuitem" data-act="logout">${ic('out')} Sair</button>
         </div>
@@ -216,12 +217,8 @@ async function suggestions() {
   right.innerHTML = `<div class="box"><h2>Quem seguir</h2>${list.length ? list.map((p) => `<a class="row" style="padding:10px 0;border:0" href="#/u/${esc(p.handle)}">${av(p)}<div class="pb"><b>${esc(p.name)}</b><div class="mu">@${esc(p.handle)}</div></div></a>`).join('') : '<p class="mu">Ninguém por aqui ainda. Crie outra conta para testar!</p>'}</div>
     <footer class="right-footer" aria-label="Informações e políticas do R">
       <div class="right-footer-links">
-        <a href="https://x.com/tos" target="_blank" rel="noopener noreferrer">Termos</a>
-        <a href="https://x.com/privacy" target="_blank" rel="noopener noreferrer">Privacidade</a>
-        <a href="https://support.x.com/articles/20170514" target="_blank" rel="noopener noreferrer">Cookies</a>
-        <a href="https://help.x.com/resources/accessibility" target="_blank" rel="noopener noreferrer">Acessibilidade</a>
-        <a href="https://business.x.com/help/troubleshooting/how-twitter-ads-work.html?ref=web-twc-ao-gbl-adsinfo&amp;utm_source=twc&amp;utm_medium=web&amp;utm_campaign=ao&amp;utm_content=adsinfo" target="_blank" rel="noopener noreferrer">Informações de anúncios</a>
-        <span>Mais</span>
+        <a href="/terms.html">Termos</a>
+        <a href="/privacy.html">Privacidade</a>
       </div>
       <div class="right-footer-copy">© 2026 R Corp.</div>
     </footer>`;
@@ -967,6 +964,7 @@ const accForm = () => openDlg(`<h2>Adicionar outra conta</h2><form data-form="ne
   <div class="err" role="alert"></div><div class="acts"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn">Criar</button></div></form>`);
 let editMediaDraft = {}, editTextDraft = {};
 function passwordForm(){openDlg(`<h2>Segurança da conta</h2><p class="mu">Altere a senha usada para entrar no R. As outras sessões serão encerradas.</p><form data-form="password" novalidate><label class="field"><span>Senha atual</span><input name="currentPassword" type="password" autocomplete="current-password" required></label><label class="field"><span>Nova senha</span><input name="newPassword" type="password" minlength="8" maxlength="128" autocomplete="new-password" required></label><label class="field"><span>Confirmar nova senha</span><input name="confirmPassword" type="password" minlength="8" maxlength="128" autocomplete="new-password" required></label><div class="err" role="alert"></div><div class="acts"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn" type="submit">Salvar nova senha</button></div></form>`)}
+function deleteAccountForm(){openDlg(`<h2>Excluir conta permanentemente</h2><p class="mu">Esta ação remove seu login, perfis e dados associados, incluindo publicações, mensagens armazenadas, grupos e comunidades sob sua titularidade. Não pode ser desfeita. Confirme sua senha e, se ativou 2FA, informe o código atual.</p><form data-form="delete-account" novalidate><label class="field"><span>Senha atual</span><input name="password" type="password" autocomplete="current-password" required></label><label class="field"><span>Código 2FA (se ativado)</span><input name="totp_code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}"></label><div class="err" role="alert"></div><div class="acts"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn danger" type="submit">Excluir definitivamente</button></div></form>`)}
 function adminResetForm(){openDlg(`<h2>Redefinir senha de usuário</h2><p class="mu">Gere um link temporário para o usuário criar uma nova senha. O link expira em 30 minutos e só pode ser usado uma vez.</p><form data-form="admin-reset" novalidate><label class="field"><span>E-mail da conta</span><input name="email" type="email" autocomplete="off" required></label><div class="err" role="alert"></div><div class="acts"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn" type="submit">Gerar link</button></div></form>`)}
 async function editPostForm(id){const p=await api('/api/posts/'+encodeURIComponent(id));if(!p.is_mine)throw Error('Você só pode editar suas próprias publicações.');editPostImageState={changed:false,data:null};openDlg(`<h2>Editar publicação</h2><form data-form="edit-post" data-post="${p.id}" novalidate><label class="field"><span>Texto</span><textarea name="body" maxlength="280" rows="5">${esc(p.body||'')}</textarea></label><div class="edit-post-image-wrap">${p.has_image?`<img class="edit-post-image" src="/api/posts/${p.id}/image" alt="Imagem atual"><button type="button" class="btn ghost" data-edit-post-remove-image>Remover imagem</button>`:'<p class="mu">Sem imagem anexada.</p>'}</div><label class="field"><span>Adicionar ou substituir imagem</span><input type="file" accept="image/jpeg,image/png,image/webp" data-edit-post-image></label><div class="err" role="alert"></div><div class="acts"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn" type="submit">Salvar alterações</button></div></form>`)}
 async function editForm(preserveDraft = false) {
@@ -1100,6 +1098,7 @@ const forms = {
   comment: async (d, f) => { const id = f.dataset.post; await api(`/api/posts/${id}/comments`, 'POST', d); refreshNotificationBadge(); if (f.isConnected) { clearCommentReply(f); dlg.close(); await showComments(id); } },
   'detail-comment': async (d, f) => { const id = f.dataset.post; await api(`/api/posts/${id}/comments`, 'POST', d); refreshNotificationBadge(); if (f.isConnected) await postDetail(id, viewVersion); },
   password: async (d) => { await api('/api/auth/password','PATCH',d); dlg.close(); alert('Senha alterada. As outras sessões foram encerradas.'); },
+  'delete-account': async (d) => { await api('/api/account/delete','POST',d); dlg.close(); me=null; clearInterval(notificationTimer); location.hash=''; authScreen(); alert('Conta e dados associados excluídos.'); },
   'admin-reset': async (d) => { const result=await api('/api/admin/password-reset','POST',d); const form=$('[data-form="admin-reset"]'); if(form)form.innerHTML='<p class="sub">Link criado para '+esc(result.email)+'. Expira em 30 minutos.</p><label class="field"><span>Link de redefinição</span><input type="text" readonly value="'+esc(result.resetUrl)+'" onclick="this.select()"></label><div class="acts"><button type="button" class="btn ghost" data-copy-reset>Copiar link</button><button type="button" class="btn" data-close>Concluir</button></div>'; },
   'edit-post': async (d,f) => { const id=f.dataset.post,payload={body:String(d.body||'').trim()};if(editPostImageState.changed)payload.image=editPostImageState.data;await api('/api/posts/'+encodeURIComponent(id),'PATCH',payload);editPostImageState={changed:false,data:null};dlg.close();profileCache.delete(cur().handle.toLowerCase());if(location.hash.startsWith('#/post/'))await postDetail(id,viewVersion);else if(location.hash.startsWith('#/u/'))await route();else{feedCursor=null;await loadFeedPage(false,viewVersion)} },
 };
@@ -1413,6 +1412,7 @@ document.addEventListener('click', async (e) => {
     else if (d.act === 'menu') { const m = $('#menu'); m.hidden = !m.hidden; t.setAttribute('aria-expanded', !m.hidden); }
     else if (d.act === 'newacc') { $('#menu').hidden = true; accForm(); }
     else if (d.act === 'password') { $('#menu').hidden = true; passwordForm(); }
+    else if (d.act === 'delete-account') { $('#menu').hidden = true; deleteAccountForm(); }
     else if (d.act === 'admin-reset') { $('#menu').hidden = true; adminResetForm(); }
     else if (d.act === 'edit') editForm();
     else if (t.hasAttribute('data-copy-reset')) { const input=dlg.querySelector('[data-form="admin-reset"] input[readonly]'); if(input){input.select();if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(input.value);else document.execCommand('copy');t.textContent='Copiado';} }
