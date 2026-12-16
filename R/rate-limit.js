@@ -8,6 +8,9 @@ function ratePolicy(req) {
   if (req.method === 'POST' && path === '/api/auth/register') return ['register', 5, 60 * 60];
   if (req.method === 'POST' && path === '/api/auth/forgot-password') return ['recovery', 3, 15 * 60];
   if (req.method === 'POST' && path === '/api/auth/reset-password') return ['reset', 8, 15 * 60];
+  if (req.method === 'PATCH' && path === '/api/auth/password') return ['password-change', 5, 15 * 60];
+  if (req.method === 'POST' && path === '/api/admin/password-reset') return ['admin-reset', 5, 15 * 60];
+  if (req.method === 'GET' && path === '/api/features/export') return ['export', 3, 15 * 60];
   if (path.startsWith('/api/auth/2fa/')) return ['two-factor', 10, 15 * 60];
   if (req.method === 'POST' && path === '/api/account/delete') return ['account-delete', 5, 15 * 60];
   if (path.startsWith('/api/') && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
