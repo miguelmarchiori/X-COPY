@@ -24,7 +24,7 @@ Mutating API requests with an Origin header are restricted to the request host (
 
 ## Operational controls still required
 
-- Configure durable rate limiting at the edge / hosting layer for login, registration, password recovery, 2FA and account deletion. Process-local counters are not sufficient in serverless or multi-instance deployments.
+- API rate limiting is now persisted in PostgreSQL (`rate_limit_buckets`), so counters are shared across serverless instances. Login: 10/15 min; registration: 5/hour; password recovery: 3/15 min; password reset: 8/15 min; 2FA: 10/15 min; account deletion: 5/15 min; other mutating API routes: 180/min per client IP. The application stores only a SHA-256 digest of the client IP in the bucket key. Expired buckets are pruned opportunistically. Monitor table growth and tune thresholds from real traffic before launch.
 - Restrict database and deployment access; rotate any credentials that may have been exposed.
 - Configure backups, retention, monitoring and an incident response process.
 - Confirm object-storage cleanup for media if uploads are moved outside PostgreSQL.
@@ -32,3 +32,8 @@ Mutating API requests with an Origin header are restricted to the request host (
 - Run the production build and end-to-end tests against a staging database before deployment.
 
 Account deletion removes the user row in a transaction. The current schema uses cascading foreign keys for account-owned records; independently stored files or external backups require their own retention/deletion procedures.
+
+
+## Rate limiting deployment notes
+
+The limiter uses the same PostgreSQL database as the application and fails closed with HTTP 503 if the rate-limit write cannot be completed. The Express proxy trust setting is configured for one trusted reverse-proxy hop; verify that the hosting platform uses exactly that topology so client IP attribution cannot be spoofed. Rate limiting is per IP and does not replace account-level abuse detection, bot mitigation, CAPTCHA or provider-level DDoS protection. Include `rate_limit_buckets` in database backup/restore and monitoring, and verify the schema migration on a staging copy.
