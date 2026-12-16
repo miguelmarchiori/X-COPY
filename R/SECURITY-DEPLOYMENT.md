@@ -28,7 +28,7 @@ Mutating API requests with an Origin header are restricted to the request host (
 - Restrict database and deployment access; rotate any credentials that may have been exposed.
 - Configure backups, retention, monitoring and an incident response process.
 - Current avatar/banner, post-image and DM/group-image upload paths store data URLs in PostgreSQL, so their rows are removed with the account-owned records and cascading foreign keys. Video and other external URLs are references only; deleting a row does not delete the source file from a third-party host. Recheck this if uploads move to object storage, and apply the configured backup-retention/deletion policy.
-- Review the legal documents and fill in the real operator identity and contact channel before public launch.
+- The legal drafts identify Miguel Marchiori da Silva Correia as the responsible person informed for the service and marchioritimoteo@gmail.com as the privacy/contact channel. Before launch, confirm that this is the correct operator/controller identity, that the mailbox is monitored, and that the legal documents have been reviewed.
 - Run the production build and end-to-end tests against a staging database before deployment.
 
 Account deletion removes the user row in a transaction. The current schema uses cascading foreign keys for account-owned records; independently stored files or external backups require their own retention/deletion procedures.
