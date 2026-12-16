@@ -328,6 +328,7 @@ module.exports = (app, auth, q, fail, posts) => {
     const uid=req.s.user_id;
     const owned='(SELECT id FROM accounts WHERE user_id=$1)';
     const queries={
+      user: q('SELECT email,created_at FROM users WHERE id=$1',[uid]),
       accounts: q('SELECT id,handle,name,bio,color,avatar_url,banner_url,location,website,birth_date,profile_theme,created_at FROM accounts WHERE user_id=$1 ORDER BY id',[uid]),
       account_settings: q('SELECT * FROM account_settings WHERE account_id IN '+owned,[uid]),
       profile_history: q('SELECT account_id,field,old_value,new_value,created_at FROM profile_history WHERE account_id IN '+owned+' ORDER BY created_at',[uid]),
@@ -350,7 +351,7 @@ module.exports = (app, auth, q, fail, posts) => {
       muted_conversations: q('SELECT * FROM muted_conversations WHERE account_id IN '+owned+' OR other_account_id IN '+owned,[uid]),
       lists: q('SELECT * FROM user_lists WHERE owner_id IN '+owned+' ORDER BY id',[uid]),
       list_members: q('SELECT lm.* FROM list_members lm JOIN user_lists l ON l.id=lm.list_id WHERE l.owner_id IN '+owned+' OR lm.account_id IN '+owned,[uid]),
-      reports: q('SELECT * FROM reports WHERE reporter_id IN '+owned,[uid]),
+      reports: q("SELECT * FROM reports WHERE reporter_id IN "+owned+" OR (target_kind='account' AND target_id IN "+owned+")",[uid]),
       poll_votes: q('SELECT * FROM poll_votes WHERE account_id IN '+owned,[uid]),
       polls: q('SELECT poll.* FROM polls poll JOIN posts p ON p.id=poll.post_id WHERE p.account_id IN '+owned+' ORDER BY poll.id',[uid]),
       poll_options: q('SELECT po.* FROM poll_options po JOIN polls poll ON poll.id=po.poll_id JOIN posts p ON p.id=poll.post_id WHERE p.account_id IN '+owned+' ORDER BY po.poll_id,po.position',[uid]),
