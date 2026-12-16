@@ -27,7 +27,7 @@ Mutating API requests with an Origin header are restricted to the request host (
 - API rate limiting is now persisted in PostgreSQL (`rate_limit_buckets`), so counters are shared across serverless instances. Login: 10/15 min; registration: 5/hour; password recovery: 3/15 min; password reset: 8/15 min; password change: 5/15 min; administrative password reset: 5/15 min; data export: 3/15 min; 2FA: 10/15 min; account deletion: 5/15 min; other mutating API routes: 180/min per client IP. The application stores only a SHA-256 digest of the client IP in the bucket key. Expired buckets are pruned opportunistically. Monitor table growth and tune thresholds from real traffic before launch. CI includes a PostgreSQL-backed concurrency test for shared counters and fixed-window reset behavior.
 - Restrict database and deployment access; rotate any credentials that may have been exposed.
 - Configure backups, retention, monitoring and an incident response process.
-- Confirm object-storage cleanup for media if uploads are moved outside PostgreSQL.
+- Current avatar/banner, post-image and DM/group-image upload paths store data URLs in PostgreSQL, so their rows are removed with the account-owned records and cascading foreign keys. Video and other external URLs are references only; deleting a row does not delete the source file from a third-party host. Recheck this if uploads move to object storage, and apply the configured backup-retention/deletion policy.
 - Review the legal documents and fill in the real operator identity and contact channel before public launch.
 - Run the production build and end-to-end tests against a staging database before deployment.
 
