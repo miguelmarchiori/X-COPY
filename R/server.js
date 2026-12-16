@@ -126,13 +126,13 @@ app.use((req,res,next)=>{
 app.use(express.json({limit:'6mb'}));
 app.use((req,res,next)=>{
   if(!['POST','PUT','PATCH','DELETE'].includes(req.method))return next();
+  if(req.headers['sec-fetch-site']==='cross-site')return fail(res,403,'Solicitação entre sites bloqueada');
   const origin=req.headers.origin;
   if(!origin)return next();
   try{
     const originHost=new URL(origin).host;
     const allowed=[req.headers.host,req.headers['x-forwarded-host']].filter(Boolean);
     if(!allowed.includes(originHost))return fail(res,403,'Origem da solicitação não permitida');
-    if(req.headers['sec-fetch-site']==='cross-site')return fail(res,403,'Solicitação entre sites bloqueada');
     next();
   }catch{return fail(res,403,'Origem da solicitação inválida');}
 });
@@ -185,7 +185,7 @@ async function profilePostsByHandle(handle,viewerId){
 }
 async function info(req){const [u,a]=await Promise.all([q('SELECT email FROM users WHERE id=$1',[req.s.user_id]),accounts(req.s.user_id)]);if(!u.rows[0])throw Error('Conta de acesso não encontrada');const adminEmail=String(process.env.R_ADMIN_EMAIL||'').trim().toLowerCase();return {email:u.rows[0].email,isAdmin:!!adminEmail&&u.rows[0].email.toLowerCase()===adminEmail,accounts:a,active:req.me.id}}
 async function session(res,uid,aid){const t=crypto.randomBytes(32).toString('hex');await q('INSERT INTO sessions(token,user_id,account_id) VALUES($1,$2,$3)',[hashSessionToken(t),uid,aid]);res.setHeader('Set-Cookie','sid='+t+'; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000'+(process.env.NODE_ENV==='production'?'; Secure':''))}
-app.post('/api/auth/register',async(req,res)=>{const c=await pool.connect();try{const email=String(req.body.email||'').trim().toLowerCase(),pw=String(req.body.password||'');if(!/^\S+@\S+\.\S+$/.test(email))throw Error('E-mail inválido');if(pw.length<8||pw.length>128)throw Error('A senha precisa ter entre 8 e 128 caracteres');await c.query('BEGIN');if((await c.query('SELECT 1 FROM users WHERE email=$1',[email])).rowCount)throw Error('E-mail já cadastrado');const uid=(await c.query('INSERT INTO users(email,pass) VALUES($1,$2) RETURNING id',[email,hash(pw)])).rows[0].id;const aid=await makeAccount(uid,req.body.handle,req.body.name,c);const t=crypto.randomBytes(32).toString('hex');await c.query('INSERT INTO sessions(token,user_id,account_id) VALUES($1,$2,$3)',[t,uid,aid]);await c.query('COMMIT');res.setHeader('Set-Cookie','sid='+t+'; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000'+(process.env.NODE_ENV==='production'?'; Secure':''));res.json({ok:true})}catch(e){await c.query('ROLLBACK').catch(()=>{});fail(res,400,e.message)}finally{c.release()}});
+app.post('/api/auth/register',async(req,res)=>{const c=await pool.connect();try{const email=String(req.body.email||'').trim().toLowerCase(),pw=String(req.body.password||'');if(!/^\S+@\S+\.\S+$/.test(email))throw Error('E-mail inválido');if(pw.length<8||pw.length>128)throw Error('A senha precisa ter entre 8 e 128 caracteres');await c.query('BEGIN');if((await c.query('SELECT 1 FROM users WHERE email=$1',[email])).rowCount)throw Error('E-mail já cadastrado');const uid=(await c.query('INSERT INTO users(email,pass) VALUES($1,$2) RETURNING id',[email,hash(pw)])).rows[0].id;const aid=await makeAccount(uid,req.body.handle,req.body.name,c);const t=crypto.randomBytes(32).toString('hex');await c.query('INSERT INTO sessions(token,user_id,account_id) VALUES($1,$2,$3)',[hashSessionToken(t),uid,aid]);await c.query('COMMIT');res.setHeader('Set-Cookie','sid='+t+'; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000'+(process.env.NODE_ENV==='production'?'; Secure':''));res.json({ok:true})}catch(e){await c.query('ROLLBACK').catch(()=>{});fail(res,400,e.message)}finally{c.release()}});
 app.post('/api/auth/login',async(req,res)=>{
   try{
     const u=(await q('SELECT * FROM users WHERE email=$1',[String(req.body.email||'').trim().toLowerCase()])).rows[0];
