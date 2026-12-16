@@ -30,3 +30,5 @@ jobs:
         run: npm install --no-package-lock --no-audit --no-fund
       - name: Check JavaScript syntax
         run: npm run check
+      - name: Run unit tests
+        run: npm test
